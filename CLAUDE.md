@@ -18,7 +18,7 @@ share only its rules and level content:
 |---|---|---|
 | `legacy/` | Original C++/SDL1.2/Lua 5.0 source + all Lua level content. **Reference only.** | — |
 | `web/` | **"Fish Fillets - Web Generation"**: browser port, TypeScript + Phaser 4 + Vite + wasmoon (Lua 5.4/WASM). Playable end to end. | `docs/` |
-| `solver/` | C#/.NET 11 console solver (`ffsolve`), A* over a separate physics port, plus a WPF level editor. | `solver/docs/` |
+| `solver/` | C#/.NET 11 console solver (`ffsolve`), A* over a separate physics port, plus a WPF level editor. `solver/rust/`: `ffsolve-rs`, a 1:1 Rust port of the solver with identical counts. | `solver/docs/` |
 | `transformer/` | Looped transformers with hand-written (compiled, never trained) weights: the game's physics, fish distances and a tiny-level solver, checked against the C# engine. Python + NumPy. | `solver/docs/` (037+) |
 | `docs/` | Numbered dev log of the web port + `BACKLOG.md`. **Source of truth for status.** | `docs/README.md` (index) |
 | `scripts/` | PowerShell helpers (Windows 11) for both trees. | — |
@@ -42,6 +42,8 @@ scripts\build.ps1              # web: tsc -b + vite build only (-Preview to serv
 scripts\test.ps1               # web: e2e regression suite (starts/stops the dev server)
 scripts\publish.ps1            # web: deployable static site in publish/
 scripts\build-solver.ps1       # solver: build + tests (-Publish = Native AOT exe)
+scripts\build-solver-rs.ps1    # solver (Rust port): build + tests (-Target all = win/linux x64/arm64)
+scripts\compare-solvers.ps1    # solver: interleaved C# vs Rust benchmark
 scripts\export-levels.ps1      # regenerate solver/levels/*.json from legacy Lua (via web loader)
 scripts\test-transformer.ps1   # transformer: unit suite (-Full = every level vs the C# engine)
 scripts\play-agent.ps1 -Level <name>   # solver: a Claude Code agent plays a level via `ffgame` (-Agent none = prepare only)

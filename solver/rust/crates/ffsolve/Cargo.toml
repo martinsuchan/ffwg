@@ -1,0 +1,58 @@
+[package]
+name = "ffsolve"
+description = "ffsolve-rs, the console front end of the Rust solver port (port of FishFillets.Cli)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "ffsolve"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ffsolve-rs"
+path = "src/main.rs"
+
+[dependencies]
+ff-physics.workspace = true
+ff-search.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Globalization", "Win32_System_Threading"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ff-testkit.workspace = true
+libtest-mimic.workspace = true
+
+[[test]]
+name = "estimate"
+harness = false
+
+[[test]]
+name = "results_file"
+harness = false
+
+[[test]]
+name = "window_results"
+harness = false
+
+[[test]]
+name = "ladder"
+harness = false
+
+[[test]]
+name = "deep_run"
+harness = false
+
+[[test]]
+name = "dotnet_random"
+harness = false
+
+[[test]]
+name = "trace_parity"
+harness = false

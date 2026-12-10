@@ -1,0 +1,51 @@
+[package]
+name = "ff-physics"
+description = "Fish Fillets puzzle rules: Level, Shape, ModelState, LevelData, LvlFormat, Corpus, Room, SolutionValidator (port of FishFillets.Physics)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+ff-testkit.workspace = true
+libtest-mimic.workspace = true
+
+[[test]]
+name = "corpus"
+harness = false
+
+[[test]]
+name = "reference_solutions"
+harness = false
+
+[[test]]
+name = "physics_digest"
+harness = false
+
+[[test]]
+name = "room_api"
+harness = false
+
+[[test]]
+name = "synthetic_rules"
+harness = false
+
+[[test]]
+name = "fish_as_obstacle"
+harness = false
+
+[[test]]
+name = "state_layer"
+harness = false
+
+[[test]]
+name = "invalid_solutions"
+harness = false
+
+[lints]
+workspace = true

@@ -25,6 +25,7 @@ solver/
   src/FishFillets.Editor/    `ffedit`, a WPF editor for simplifying levels
   src/FishFillets.Harness/   `ffgame`, a text CLI for AI agents (or people) to play levels
   tests/                     MSTest suite (dotnet test)
+  rust/                      `ffsolve-rs`, the Rust port of Physics + Search + Cli (see below)
   levels/                    exported level geometry (checked in, 82 levels) + images.json for the live view
   scenarios/                 hand-written item scenarios (.lvl), played by tests and ffgame
   solutions/                 solutions shorter than the archive's
@@ -71,6 +72,26 @@ dotnet src/FishFillets.Cli/bin/Release/net11.0/ffsolve.dll solve society --memor
 ```
 
 Native AOT on Linux needs `clang` and `zlib1g-dev` (`dotnet publish src/FishFillets.Cli -r linux-x64 -c Release`).
+
+## Rust port (`ffsolve-rs`)
+
+`rust/` is a 1:1 port of `ffsolve` to Rust ([docs/043](docs/043-2026-12-10-rust-port.md)).
+It takes the same commands and options, expands the same states, and writes the same files.
+It is about 1.2x faster on A\* (1.76x on physics) and fits about 13 % more states in the same
+RAM. Not ported: the editor, the harness, `--view`, `--macro`, `--items`, `--layouts`, and
+the xlsx workbooks. It writes the CSVs and leaves `results --rebuild` (C#) to refresh the
+workbooks. Needs Rust (`rust-toolchain.toml` pins the version). From the repo root:
+
+```
+scripts\build-solver-rs.ps1                 # build + tests + verify smoke, this machine's target
+scripts\build-solver-rs.ps1 -Target all     # win-arm64, win-x64, linux-arm64, linux-x64
+scripts\compare-solvers.ps1                 # interleaved C# vs Rust benchmark (-Mode suite|physics|long)
+solver\rust\target\<triple>\release\ffsolve-rs.exe solve society --memory max
+```
+
+Linux binaries are cross-built with `cargo-zigbuild` (needs `zig`, glibc 2.28 or newer)
+and run as `./ffsolve-rs` with the same commands. API and port notes are in
+[rust/README.md](rust/README.md).
 
 ---
 

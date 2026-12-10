@@ -1,0 +1,141 @@
+[package]
+name = "ff-search"
+description = "Fish Fillets search: A*, state store, heuristics, window optimiser (port of FishFillets.Search)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ff-physics.workspace = true
+rayon.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+ff-testkit.workspace = true
+libtest-mimic.workspace = true
+
+[[test]]
+name = "level_reduction"
+harness = false
+
+[[test]]
+name = "stuck_analysis"
+harness = false
+
+[[test]]
+name = "output_plug_heuristic"
+harness = false
+
+[[test]]
+name = "heuristic_parity"
+harness = false
+
+[[test]]
+name = "linux_memory"
+harness = false
+
+[[test]]
+name = "state_store"
+harness = false
+
+[[test]]
+name = "state_key_codec"
+harness = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "solver"
+harness = false
+
+[[test]]
+name = "parallel_solver"
+harness = false
+
+[[test]]
+name = "micro_baseline_parity"
+harness = false
+
+[[test]]
+name = "memory_guard"
+harness = false
+
+[[test]]
+name = "micro_tests"
+harness = false
+
+[[test]]
+name = "micro_baseline"
+harness = false
+
+[[test]]
+name = "reversal_skip"
+harness = false
+
+[[test]]
+name = "scenario"
+harness = false
+
+[[test]]
+name = "stuck_detection"
+harness = false
+
+[[test]]
+name = "white_box"
+harness = false
+
+[[test]]
+name = "item_symmetry"
+harness = false
+
+[[test]]
+name = "micro_fuzz"
+harness = false
+
+[[test]]
+name = "site_scheduler"
+harness = false
+
+[[test]]
+name = "window_heuristic"
+harness = false
+
+[[test]]
+name = "window_optimizer"
+harness = false
+
+[[test]]
+name = "window_regression"
+harness = false
+
+[[test]]
+name = "window_atomic_block"
+harness = false
+
+[[test]]
+name = "window_symbols"
+harness = false
+
+[[test]]
+name = "smooth"
+harness = false
+
+[[test]]
+name = "solution_diff"
+harness = false
+
+[[test]]
+name = "solution_parity"
+harness = false
+
+[[test]]
+name = "window_parity"
+harness = false

@@ -17,6 +17,7 @@ src/FishFillets.Cli/       `ffsolve` (solve, improve, smooth, verify, trace, res
 src/FishFillets.Editor/    `ffedit`, WPF editor for simplifying levels + live search view (`--watch`, docs/033)
 src/FishFillets.Harness/   `ffgame`, stateless text CLI for AI agents to play levels (docs/038)
 tests/                     MSTest suite
+rust/                      `ffsolve-rs`: 1:1 Rust port of Physics/Search/Cli, no editor/harness (rust/README.md)
 levels/*.json              exported level geometry (generated, checked in); levels/images.json = live-view pictures
 scenarios/*.lvl            hand-written item scenarios: tests + `ffgame` (docs/039)
 solutions/                 solutions shorter than the archive's (legacy/solution/old)
@@ -31,7 +32,12 @@ scripts\build-solver.ps1              # build + regression suite (~1,660 tests, 
 scripts\build-solver.ps1 -Publish     # + Native AOT exe and smoke test (needs VS C++ workload)
 scripts\build-solver.ps1 -KnownBugs   # only the [TestCategory("KnownBug")] tests
 dotnet run --project src\FishFillets.Cli -c Release -- <command> [options]   # from solver/
+scripts\build-solver-rs.ps1           # Rust port: build + cargo test + verify smoke (-Target all|win-x64|linux-arm64|..., -KnownBugs)
+scripts\compare-solvers.ps1           # interleaved C# vs Rust A/B benchmark (-Mode suite|physics|long)
 ```
+
+Run cargo from inside `solver/rust` (the toolchain pin applies); cargo lives in
+`~/.cargo/bin`, which may not be on PATH. The build script adds it.
 
 Use the AOT exe for quick commands, but the **JIT build for long searches** (dynamic PGO is
 ~15-20% faster on multi-minute runs).
@@ -51,3 +57,9 @@ Use the AOT exe for quick commands, but the **JIT build for long searches** (dyn
   and cut-outs (`<level>-simple.json`, `windoze-bonus.json`) are the exception: made by
   hand (`ffedit`), not by the export.
 - A fixed `KnownBug` test going green means: delete that level's `known-bug:` entry.
+- **The Rust port must stay in lockstep with C#** for anything both have: same digest
+  (it reads `Micro/physics-digest.csv` in place), same node counts (`ffsolve-rs bench --suite
+  --compare <C# bench --out>` must say identical), byte-identical `trace`, CSVs and smoothed
+  solutions. Its own ratchet is `rust/tests-data/micro/micro-baseline.csv`. A change to
+  physics or search in one tree needs the same change in the other, or a deliberate
+  decision to let them diverge (solver/docs/043).

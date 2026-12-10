@@ -1,0 +1,545 @@
+//! `ffsolve solve <level>` and `solve --all` / `--levels-list a,b,c`
+//! (Program.cs `Solve`, `ReportOriginalSolution`, `SolveBatch`,
+//! `ParseMemoryLimit`, `LimitText`): plain A* with the C# options, defaults and
+//! output text.
+//!
+//! Not ported: `--macro`, `--items`, `--layouts` (the experimental solvers)
+//! and `--view*` (the live view); they print "not supported in ffsolve-rs" and
+//! exit 2. Every run is recorded into `docs/results.csv` as in C# (plain A*
+//! only, so always) unless `--no-record`: the level's own row, plus, for a
+//! hand-simplified level whose answer replays on its source, the source's row
+//! (unproven, no bound).
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use ff_physics::{Corpus, Level, LevelLoader, Room, SolutionValidator};
+use ff_search::level_reduction::LevelReduction;
+use ff_search::memory_guard::MemoryGuard;
+use ff_search::solver::{PartialOrderMode, SolveOptions, Solver};
+
+use crate::cli::{CommandResult, has_flag, pad_left, pad_right, parse_int, parse_long, take_option};
+use crate::format::{cs_round, fixed, n0};
+use crate::results_file::{LevelResult, ResultsFile, today_utc};
+use crate::{errln, outln};
+
+/// Levels whose Lua scripting takes over play (docs/031, docs/035): skipped by batch runs.
+fn is_scripted(level: &str) -> bool {
+    matches!(level, "briefcase" | "windoze")
+}
+
+/// C# `Environment.ProcessorCount`.
+pub(crate) fn processor_count() -> i32 {
+    std::thread::available_parallelism().map_or(1, |n| n.get() as i32)
+}
+
+/// C# `double.TryParse` (invariant).
+fn parse_double(text: Option<&str>) -> Option<f64> {
+    text.and_then(|t| t.trim().parse::<f64>().ok())
+}
+
+pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
+    let list = take_option(args, "--levels-list");
+    let all = has_flag(args, "--all");
+
+    for flag in ["--view", "--view-seconds", "--viewer", "--macro", "--items", "--layouts"] {
+        if has_flag(args, flag) {
+            errln!("{flag} is not supported in ffsolve-rs (use the C# ffsolve)");
+            return Ok(2);
+        }
+    }
+
+    if all || list.is_some() {
+        return solve_batch(corpus, args, list);
+    }
+
+    if args.len() < 2 {
+        errln!("solve needs a level name, --all, or --levels-list a,b,c");
+        return Ok(2);
+    }
+
+    let name = &args[1];
+    let weight = parse_double(take_option(args, "--weight")).unwrap_or(1.0);
+    let Some((memory, max_nodes)) = parse_memory_limit(args) else {
+        return Ok(2);
+    };
+
+    let seconds = take_option(args, "--seconds").and_then(parse_int).unwrap_or(0);
+    let out_path = take_option(args, "--out");
+    let quiet = has_flag(args, "--quiet");
+    let record = !has_flag(args, "--no-record");
+
+    let level = Arc::new(corpus.load_level(name)?);
+    let known = corpus.try_read_solution(name);
+    let reduction = LevelReduction::verified(&level, known.as_deref())?;
+
+    let raw = LevelLoader::load_file(corpus.level_path(name))?;
+    let partial_order = match take_option(args, "--partial-order") {
+        Some("pairwise") => PartialOrderMode::Pairwise,
+        Some("sleep") | Some("") => PartialOrderMode::SleepSets,
+        _ => PartialOrderMode::Off,
+    };
+
+    let work_penalty = take_option(args, "--work").and_then(parse_int).unwrap_or(0);
+    let detect_stuck = !has_flag(args, "--no-stuck");
+    let stuck_distances = !has_flag(args, "--no-stuck-dist");
+    let merge_identical = !has_flag(args, "--no-merge");
+    let skip_reversals = !has_flag(args, "--no-skip-reversals");
+
+    outln!("level      {name} ({}x{})", level.width, level.height);
+    report_original_solution(corpus, raw.source_level.as_deref(), &level);
+    outln!("reduction  {reduction}");
+    outln!(
+        "search     per-symbol A*, weight {weight}, {}{}{}{}{}{}",
+        limit_text(max_nodes, memory.as_deref()),
+        if seconds > 0 { format!(", {seconds}s limit") } else { String::new() },
+        if partial_order != PartialOrderMode::Off {
+            format!(", partial-order {partial_order:?}")
+        } else {
+            String::new()
+        },
+        if work_penalty > 0 {
+            format!(", item toll {work_penalty} (not admissible - no shortest proof)")
+        } else {
+            String::new()
+        },
+        if detect_stuck {
+            if stuck_distances { "" } else { ", no stuck-wall distances" }
+        } else {
+            ", no stuck-item detection"
+        },
+        if merge_identical { "" } else { ", identical items kept apart" }
+    );
+
+    // Plain A* expands in parallel by default (docs/019); same answer and
+    // counts as one thread at weight 1.
+    let threads = take_option(args, "--threads").and_then(parse_int).map_or_else(processor_count, |t| t.max(1));
+    outln!();
+
+    let options = SolveOptions {
+        weight,
+        max_nodes,
+        memory,
+        time_limit: if seconds > 0 { Some(Duration::from_secs(seconds as u64)) } else { None },
+        progress: if quiet { None } else { Some(Arc::new(|line: &str| outln!("{line}"))) },
+        progress_seconds: parse_double(take_option(args, "--progress")).unwrap_or(1.0),
+        partial_order,
+        work_penalty,
+        detect_stuck,
+        stuck_distances,
+        merge_identical_items: merge_identical,
+        skip_reversals,
+        threads,
+        ..SolveOptions::default()
+    };
+
+    let mut solver = Solver::new(&level, Some(reduction))?;
+    let result = solver.solve(&options);
+
+    outln!(
+        "{}: expanded {}, stored {}, f={}, {} s",
+        result.status,
+        n0(result.expanded),
+        n0(result.states_stored as i64),
+        result.deepest_f,
+        fixed(result.elapsed.as_secs_f64(), 1)
+    );
+    if !result.solved() {
+        // What results.xlsx extrapolates its estimates from (solver/docs/042).
+        let growth = solver.growth();
+        if growth > 0.0 {
+            outln!("growth     x{} expansions per +1 of f near the end of the run", fixed(growth, 4));
+        } else {
+            outln!("growth     unknown (the run was too short to measure it)");
+        }
+    }
+
+    // results.csv records plain A* only (solver/docs/042), which is all this port runs.
+    if record {
+        ResultsFile::record(corpus, name, LevelResult::from_solve(&result, &solver))?;
+    }
+
+    let Some(moves) = result.moves.as_deref() else {
+        return Ok(1);
+    };
+
+    // Never report a solution on the search's word - replay it.
+    let check = SolutionValidator::validate(&mut Room::new(Arc::clone(&level))?, moves);
+    if !check.solved {
+        errln!("BUG: the solver's answer does not solve the level ({})", check.error.as_deref().unwrap_or(""));
+        return Ok(3);
+    }
+
+    let length = moves.chars().count();
+
+    // A hand-simplified level is a search aid, not the game: replay the answer
+    // on the level it came from.
+    if let Some(origin) = raw.source_level.as_deref()
+        && corpus.has_level(origin)
+    {
+        let original = Arc::new(corpus.load_level(origin)?);
+        let on_original = SolutionValidator::validate(&mut Room::new(original)?, moves);
+        if on_original.solved {
+            outln!("source     also solves '{origin}' - the simplification did not change the answer");
+        } else {
+            outln!(
+                "source     DOES NOT solve '{origin}' ({}) - this answer is only valid for the simplified room",
+                on_original.error.as_deref().unwrap_or("played out unsolved")
+            );
+        }
+
+        if on_original.solved && record {
+            // A solution that replays on the real level IS a solution to the
+            // real level, so it belongs on that row. Optimality does not carry
+            // across (a different state space), hence proven false and no bound.
+            ResultsFile::record(
+                corpus,
+                origin,
+                LevelResult {
+                    moves: moves.encode_utf16().count() as i32,
+                    proven: false,
+                    method: "astar".to_string(),
+                    source: name.clone(),
+                    status: "solved".to_string(),
+                    seconds: cs_round(result.elapsed.as_secs_f64(), 1),
+                    recorded: today_utc(),
+                    ..LevelResult::default()
+                },
+            )?;
+
+            outln!(
+                "           recorded against '{origin}' as well{}",
+                if out_path.is_none() {
+                    format!(" - save the moves with:  --out solutions\\{origin}.lua")
+                } else {
+                    String::new()
+                }
+            );
+        }
+    }
+
+    // A simplified room is measured against the solution of the level it came from.
+    let reference =
+        corpus.try_read_solution(raw.source_level.as_deref().unwrap_or(name)).map_or(-1, |b| b.chars().count() as i64);
+    let length = length as i64;
+    let compared = if reference < 0 {
+        String::new()
+    } else if length < reference {
+        format!("  ({} SHORTER than the bundled {reference})", reference - length)
+    } else if length == reference {
+        format!("  (matches the bundled {reference})")
+    } else {
+        format!("  ({} longer than the bundled {reference})", length - reference)
+    };
+
+    outln!(
+        "solution   {length} moves - verified{}{compared}",
+        if result.optimal { ", PROVABLY SHORTEST" } else { ", not proven optimal" }
+    );
+    outln!();
+    outln!("{moves}");
+
+    if let Some(path) = out_path {
+        std::fs::write(path, format!("\nsaved_moves = '{moves}'\n"))?;
+        outln!("written to {path}");
+    }
+
+    Ok(0)
+}
+
+/// For a hand-simplified level, replays the original level's own solution on
+/// the simplified room before the search starts (a failure is not an error).
+fn report_original_solution(corpus: &Corpus, source_level: Option<&str>, level: &Arc<Level>) {
+    let Some(origin) = source_level else { return };
+    if !corpus.has_level(origin) {
+        return;
+    }
+
+    let Some(moves) = corpus.try_read_solution(origin) else { return };
+    let Ok(mut room) = Room::new(Arc::clone(level)) else { return };
+    let replay = SolutionValidator::validate(&mut room, &moves);
+    let count = moves.chars().count();
+    if replay.solved {
+        outln!(
+            "source     '{origin}' - its {count}-move solution still solves this room, so the edit kept the original path (and that is an upper bound)"
+        );
+    } else {
+        outln!(
+            "source     '{origin}' - its {count}-move solution NO LONGER solves this room ({}); the edit changed the puzzle",
+            replay.error.as_deref().unwrap_or("played out unsolved")
+        );
+    }
+}
+
+/// Solves many levels at once, one per worker thread, sharing one memory
+/// guard: when memory runs out, the level holding the most stops.
+fn solve_batch(corpus: &Corpus, args: &[String], list: Option<&str>) -> CommandResult {
+    let weight = parse_double(take_option(args, "--weight")).unwrap_or(1.0);
+    let Some((memory, max_nodes)) = parse_memory_limit(args) else {
+        return Ok(2);
+    };
+
+    let seconds = take_option(args, "--seconds").and_then(parse_int).unwrap_or(60);
+    let work_penalty = take_option(args, "--work").and_then(parse_int).unwrap_or(0);
+    let detect_stuck = !has_flag(args, "--no-stuck");
+    let stuck_distances = !has_flag(args, "--no-stuck-dist");
+    let merge_identical = !has_flag(args, "--no-merge");
+    let skip_reversals = !has_flag(args, "--no-skip-reversals");
+    let out_dir = take_option(args, "--out-dir");
+    let parallel = take_option(args, "--parallel").and_then(parse_int).unwrap_or_else(|| processor_count().clamp(1, 4));
+    let threads_per_level = take_option(args, "--threads").and_then(parse_int).map_or(1, |t| t.max(1));
+    // Workers interleave, so batch progress is prefixed with the level and paced slower.
+    let progress_seconds = parse_double(take_option(args, "--progress")).unwrap_or(10.0);
+    let record = !has_flag(args, "--no-record");
+
+    let levels: Vec<String> = match list {
+        Some(list) => list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
+        None => corpus.levels_with_solutions()?.into_iter().filter(|l| !is_scripted(l)).collect(),
+    };
+
+    if let Some(dir) = out_dir {
+        std::fs::create_dir_all(dir)?;
+    }
+
+    outln!(
+        "solving {} level(s), {parallel} at a time (weight {weight}, {}, {seconds}s each, progress every {}s{})",
+        levels.len(),
+        limit_text(max_nodes, memory.as_deref()),
+        fixed(progress_seconds, 0),
+        if work_penalty > 0 { format!(", item toll {work_penalty}") } else { String::new() }
+    );
+    outln!();
+
+    let console = Arc::new(Mutex::new(()));
+    // The first results.csv write that failed: C# lets that exception end the
+    // batch (Parallel.ForEach starts no new level, then rethrows).
+    let failed: Mutex<Option<std::io::Error>> = Mutex::new(None);
+    let counts = Counts::default();
+    let next = AtomicUsize::new(0);
+    let started = Instant::now();
+
+    let base = SolveOptions {
+        weight,
+        max_nodes,
+        memory,
+        work_penalty,
+        detect_stuck,
+        stuck_distances,
+        merge_identical_items: merge_identical,
+        skip_reversals,
+        // Levels already run side by side here; threads per level only on request.
+        threads: threads_per_level,
+        time_limit: Some(Duration::from_secs(seconds.max(0) as u64)),
+        progress_seconds,
+        ..SolveOptions::default()
+    };
+
+    std::thread::scope(|scope| {
+        for _ in 0..parallel.max(1) {
+            scope.spawn(|| {
+                loop {
+                    if failed.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                        break;
+                    }
+
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(name) = levels.get(i) else { break };
+
+                    let mut options = base.clone();
+                    if progress_seconds > 0.0 {
+                        let console = Arc::clone(&console);
+                        let prefix = pad_right(name, 14);
+                        options.progress = Some(Arc::new(move |text: &str| {
+                            let _held = console.lock().unwrap_or_else(|e| e.into_inner());
+                            outln!("{prefix}{text}");
+                        }));
+                    }
+
+                    // The level's solver is dropped inside, so its memory is
+                    // back before the next reading of a shared guard.
+                    let mut entry: Option<LevelResult> = None;
+                    let outcome = catch_unwind(AssertUnwindSafe(|| {
+                        solve_one(corpus, name, &options, out_dir, &counts, &mut entry)
+                    }));
+                    let line = match outcome {
+                        Ok(Ok(line)) => line,
+                        Ok(Err(e)) => {
+                            counts.gave_up.fetch_add(1, Ordering::Relaxed);
+                            format!("{} {}  {e}", pad_right(name, 14), pad_left("ERR", 6))
+                        }
+                        Err(payload) => {
+                            counts.gave_up.fetch_add(1, Ordering::Relaxed);
+                            let message = payload
+                                .downcast_ref::<&str>()
+                                .map(|s| s.to_string())
+                                .or_else(|| payload.downcast_ref::<String>().cloned())
+                                .unwrap_or_else(|| "panic".to_string());
+                            format!("{} {}  {message}", pad_right(name, 14), pad_left("ERR", 6))
+                        }
+                    };
+
+                    let _held = console.lock().unwrap_or_else(|e| e.into_inner());
+
+                    // Saved as each level lands rather than once at the end: a
+                    // long batch is likely to be interrupted. Keep-best merging,
+                    // but --no-record still does what it says.
+                    if let Some(entry) = entry
+                        && record
+                        && let Err(e) = ResultsFile::record(corpus, name, entry)
+                    {
+                        failed.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);
+                        break;
+                    }
+
+                    let done = counts.done.fetch_add(1, Ordering::Relaxed) + 1;
+                    outln!("[{}/{}] {line}", pad_left(&done.to_string(), 3), levels.len());
+                }
+            });
+        }
+    });
+
+    if let Some(e) = failed.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        return Err(e.into());
+    }
+
+    outln!();
+    outln!(
+        "{} solved ({} proven shortest, {} shorter than bundled), {} unfinished - {} min wall clock",
+        counts.solved.load(Ordering::Relaxed),
+        counts.optimal.load(Ordering::Relaxed),
+        counts.shorter.load(Ordering::Relaxed),
+        counts.gave_up.load(Ordering::Relaxed),
+        fixed(started.elapsed().as_secs_f64() / 60.0, 1)
+    );
+
+    Ok(0)
+}
+
+#[derive(Default)]
+struct Counts {
+    solved: AtomicI32,
+    optimal: AtomicI32,
+    shorter: AtomicI32,
+    gave_up: AtomicI32,
+    done: AtomicI32,
+}
+
+/// One level of a batch: its result line. `entry` gets the results.csv entry
+/// as soon as the search ends (C# records it even if a later step throws).
+fn solve_one(
+    corpus: &Corpus,
+    name: &str,
+    options: &SolveOptions,
+    out_dir: Option<&str>,
+    counts: &Counts,
+    entry: &mut Option<LevelResult>,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let level = Arc::new(corpus.load_level(name)?);
+    let known = corpus.try_read_solution(name);
+    let mut solver = Solver::new(&level, Some(LevelReduction::verified(&level, known.as_deref())?))?;
+    let result = solver.solve(options);
+    *entry = Some(LevelResult::from_solve(&result, &solver));
+    drop(solver);
+
+    let padded = pad_right(name, 14);
+    let Some(moves) = result.moves.as_deref() else {
+        counts.gave_up.fetch_add(1, Ordering::Relaxed);
+        return Ok(format!(
+            "{padded} {}  {} (bound f={}, {}s)",
+            pad_left("-", 6),
+            result.status,
+            result.deepest_f,
+            fixed(result.elapsed.as_secs_f64(), 0)
+        ));
+    };
+
+    if !SolutionValidator::validate(&mut Room::new(Arc::clone(&level))?, moves).solved {
+        counts.gave_up.fetch_add(1, Ordering::Relaxed);
+        return Ok(format!("{padded} {}  the answer does not replay", pad_left("BUG", 6)));
+    }
+
+    counts.solved.fetch_add(1, Ordering::Relaxed);
+    let len = moves.chars().count() as i64;
+    if result.optimal {
+        counts.optimal.fetch_add(1, Ordering::Relaxed);
+    }
+
+    let vs = match &known {
+        None => String::new(),
+        Some(k) => {
+            let k = k.chars().count() as i64;
+            if len < k {
+                counts.shorter.fetch_add(1, Ordering::Relaxed);
+                format!("  {} SHORTER than {k}", k - len)
+            } else if len == k {
+                format!("  matches {k}")
+            } else {
+                format!("  {} longer than {k}", len - k)
+            }
+        }
+    };
+
+    if let Some(dir) = out_dir {
+        std::fs::write(Path::new(dir).join(format!("{name}.lua")), format!("\nsaved_moves = '{moves}'\n"))?;
+    }
+
+    Ok(format!(
+        "{padded} {}  {}{vs}  ({}s)",
+        pad_left(&len.to_string(), 6),
+        if result.optimal { "shortest" } else { "found   " },
+        fixed(result.elapsed.as_secs_f64(), 0)
+    ))
+}
+
+/// C# `ParseMemoryLimit`: `--memory auto|max|off|GB` (default auto) and
+/// `--nodes N` (0 = none; `--memory off` without `--nodes` = 20,000,000).
+/// `None` after printing the usage error.
+fn parse_memory_limit(args: &[String]) -> Option<(Option<Arc<MemoryGuard>>, i64)> {
+    let text = take_option(args, "--memory").unwrap_or("auto");
+    let guard = match text {
+        "auto" => Some(MemoryGuard::auto()),
+        "max" => Some(MemoryGuard::max()),
+        "off" => None,
+        _ => match parse_double(Some(text)) {
+            Some(gb) if gb > 0.0 => Some(MemoryGuard::fixed((gb * 1024.0 * 1024.0 * 1024.0) as i64)),
+            _ => None,
+        },
+    };
+
+    if guard.is_none() && text != "off" {
+        errln!("--memory needs auto, max, off or a number of GB (got '{text}')");
+        return None;
+    }
+
+    let max_nodes = match take_option(args, "--nodes").and_then(parse_long) {
+        Some(n) => {
+            if n <= 0 {
+                i64::MAX
+            } else {
+                n
+            }
+        }
+        None => {
+            if guard.is_none() {
+                20_000_000
+            } else {
+                i64::MAX
+            }
+        }
+    };
+
+    Some((guard, max_nodes))
+}
+
+/// C# `LimitText`: the node and memory limits for a run's header.
+fn limit_text(max_nodes: i64, memory: Option<&MemoryGuard>) -> String {
+    let nodes =
+        if max_nodes == i64::MAX { "no node limit".to_string() } else { format!("node limit {}", n0(max_nodes)) };
+    match memory {
+        Some(guard) => format!("{nodes}, memory {}", guard.describe()),
+        None => nodes,
+    }
+}

@@ -1,0 +1,199 @@
+//! Port of `WindowOptimizerTests.cs`: the window optimiser never breaks a
+//! solution, and it actually finds savings (on input with a known, deliberate
+//! detour, because the bundled solutions have none - see solver/docs/003).
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use ff_physics::{Level, Room, SolutionValidator};
+use ff_search::site_scheduler::SiteJob;
+use ff_search::solution_diff::SolutionDiff;
+use ff_search::window_optimizer::{
+    SiteClimbOptions, WindowError, WindowOptimizer, WindowOptions, WindowOutcome, WindowReport,
+};
+use ff_testkit::{Trial, case, run};
+
+const CLASS: &str = "WindowOptimizerTests";
+
+fn load(name: &str) -> Arc<Level> {
+    Arc::new(ff_testkit::corpus().load_level(name).unwrap_or_else(|e| panic!("{name}: {e}")))
+}
+
+fn solution(name: &str) -> String {
+    ff_testkit::corpus().try_read_original_solution(name).unwrap_or_else(|| panic!("no reference solution for {name}"))
+}
+
+fn solves(level: &Arc<Level>, moves: &str) -> bool {
+    SolutionValidator::validate(&mut Room::new(level.clone()).unwrap(), moves).solved
+}
+
+fn main() {
+    let mut trials: Vec<Trial> = Vec::new();
+    for name in ["cannons", "start"] {
+        trials.push(case(format!("{CLASS}::RemovesADeliberateDetour::{name}"), move || {
+            removes_a_deliberate_detour(name)
+        }));
+    }
+
+    for name in ["cannons", "gems"] {
+        trials.push(case(format!("{CLASS}::NeverBreaksASolution::{name}"), move || never_breaks_a_solution(name)));
+    }
+
+    trials.push(case(format!("{CLASS}::RejectsAMoveStringThatIsNotAValidSolution"), rejects_invalid));
+    trials.push(case(format!("{CLASS}::WindowProvider_SearchesOnlyTheListedWindows"), window_provider));
+    trials.push(case(format!("{CLASS}::OptimizeSites_SplicesTheSitesShortcut_AndBlocksOnALimit"), optimize_sites));
+    run(trials);
+}
+
+/// A two-move detour that provably returns to the exact same state: turning
+/// against your facing and back moves the fish nowhere.
+fn removes_a_deliberate_detour(name: &str) {
+    let level = load(name);
+    let original = solution(name);
+
+    let room = Room::new(level.clone()).unwrap();
+    let unit = &level.units[0];
+    let facing_left = room.position(unit.model).2;
+    let mut detour = if facing_left { "rl".to_string() } else { "lr".to_string() };
+    if unit.left != 'l' {
+        detour =
+            if facing_left { format!("{}{}", unit.right, unit.left) } else { format!("{}{}", unit.left, unit.right) };
+    }
+
+    let padded = format!("{detour}{original}");
+    assert!(solves(&level, &padded), "the padded solution should still solve the level - the detour must be a no-op");
+    assert_eq!(original.len() + 2, padded.len());
+
+    let result = WindowOptimizer::new(level.clone(), None).optimize_with(&padded, 8, 1, 2_000_000, None).unwrap();
+
+    assert_eq!(original.len(), result.moves.len(), "the two wasted moves should have been removed");
+    assert!(solves(&level, &result.moves));
+}
+
+fn never_breaks_a_solution(name: &str) {
+    let level = load(name);
+    let original = solution(name);
+
+    let result = WindowOptimizer::new(level.clone(), None).optimize_with(&original, 10, 1, 2_000_000, None).unwrap();
+
+    assert!(result.moves.len() <= original.len(), "a result can never be longer");
+    assert!(solves(&level, &result.moves), "the optimised solution must still solve the level");
+}
+
+fn rejects_invalid() {
+    let level = load("cannons");
+    let result = WindowOptimizer::new(level, None).optimize_with("uuXuu", 4, 1, 2_000_000, None);
+    assert!(matches!(result, Err(WindowError::InvalidOperation(_))), "{result:?}");
+}
+
+/// The `windows` hook searches exactly the windows it lists. redhat's bundled
+/// solution is 4 moves shorter than the game's, by one local shortcut: the rooms
+/// along the two differ from state 220 to 247 of the original.
+fn window_provider() {
+    let level = load("redhat");
+    let original = solution("redhat");
+    let best = ff_testkit::corpus().try_read_solution("redhat").unwrap();
+    assert_eq!(original.len() - 4, best.len(), "redhat: the bundled solution changed");
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let length = original.len();
+    let covering = WindowOptimizer::new(level.clone(), None)
+        .optimize(
+            &original,
+            &WindowOptions {
+                windows: Some(Arc::new(move |moves: &str, keys: &[String]| {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    assert_eq!(moves.len() + 1, keys.len());
+                    if moves.len() == length { vec![(218, 249)] } else { vec![] }
+                })),
+                ..WindowOptions::default()
+            },
+        )
+        .unwrap();
+
+    assert_eq!(4, covering.saved(), "{} moves saved", covering.saved());
+    assert!(solves(&level, &covering.moves), "the result does not replay");
+    assert_eq!(2, calls.load(Ordering::SeqCst), "re-asked after the pass that spliced");
+
+    let elsewhere = WindowOptimizer::new(level, None)
+        .optimize(
+            &original,
+            &WindowOptions {
+                windows: Some(Arc::new(|_: &str, _: &[String]| vec![(0, 24), (24, 24), (-1, 10), (0, 24)])),
+                ..WindowOptions::default()
+            },
+        )
+        .unwrap();
+
+    assert_eq!(0, elsewhere.saved());
+    assert_eq!(1, elsewhere.windows_searched, "the invalid and repeated windows are skipped");
+}
+
+/// `optimize_sites` on redhat's original, the sites being its diff against the
+/// bundled solution: the site's own window (pad 0) finds the shortcut, it is
+/// spliced and reported at once. With a tiny node limit the same window hits
+/// the limit and its site is blocked.
+fn optimize_sites() {
+    let level = load("redhat");
+    let original = solution("redhat");
+    let best = ff_testkit::corpus().try_read_solution("redhat").unwrap();
+    // The spliced path still differs from the bundled one in a few rooms (the
+    // [231..237] left after the splice): it climbs there up to the size limit.
+    let diff_level = level.clone();
+    let mut climb = SiteClimbOptions::new(Arc::new(move |moves: &str| {
+        SolutionDiff::sites(&diff_level, moves, &best).unwrap().into_iter().map(|(s, e)| (s as i32, e as i32)).collect()
+    }));
+    climb.pad_step = 2;
+    climb.max_window = 30;
+
+    let improved: Arc<Mutex<Vec<String>>> = Arc::default();
+    let started: Arc<Mutex<Vec<SiteJob>>> = Arc::default();
+    let (improved_sink, started_sink) = (improved.clone(), started.clone());
+    let found = WindowOptimizer::new(level.clone(), None)
+        .optimize_sites(
+            &original,
+            &WindowOptions {
+                threads: 2,
+                improved: Some(Arc::new(move |m: &str| improved_sink.lock().unwrap().push(m.to_string()))),
+                ..WindowOptions::default()
+            },
+            &SiteClimbOptions {
+                started: Some(Arc::new(move |j: &SiteJob| started_sink.lock().unwrap().push(j.clone()))),
+                ..climb.clone()
+            },
+        )
+        .unwrap();
+
+    assert_eq!(4, found.saved(), "{} moves saved", found.saved());
+    assert!(solves(&level, &found.moves), "the result does not replay");
+    assert_eq!(1, found.windows_improved);
+    assert_eq!(vec![found.moves.clone()], *improved.lock().unwrap(), "reported as soon as it was spliced");
+    let started = started.lock().unwrap();
+    assert_eq!(
+        (220, 247, 0),
+        (started[0].start, started[0].end, started[0].pad),
+        "the first window is the site itself"
+    );
+    assert!(started.iter().skip(1).all(|j| j.length() <= 30), "nothing over the size limit");
+
+    let reports: Arc<Mutex<Vec<WindowReport>>> = Arc::default();
+    let sink = reports.clone();
+    let limited = WindowOptimizer::new(level, None)
+        .optimize_sites(
+            &original,
+            &WindowOptions {
+                node_limit: 10,
+                window_done: Some(Arc::new(move |r: &WindowReport| sink.lock().unwrap().push(r.clone()))),
+                ..WindowOptions::default()
+            },
+            &climb,
+        )
+        .unwrap();
+
+    assert_eq!(0, limited.saved());
+    assert_eq!(1, limited.windows_searched, "the site grows no further after its first window hit the limit");
+    let reports = reports.lock().unwrap();
+    assert_eq!(1, reports.len());
+    assert_eq!(WindowOutcome::NodeLimit, reports[0].outcome);
+}

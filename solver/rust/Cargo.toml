@@ -1,0 +1,46 @@
+# Rust port of the Fish Fillets solver (solver/src, C#/.NET 11). See README.md
+# and scripts\build-solver-rs.ps1. The C# tree stays the reference: physics must
+# stay bit-identical and search counts identical (the plan's "port rules").
+[workspace]
+resolver = "3"
+members = [
+    "crates/ff-physics",
+    "crates/ff-search",
+    "crates/ffsolve",
+    "crates/ff-testkit",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-2.0-only"
+publish = false
+
+[workspace.dependencies]
+ff-physics = { path = "crates/ff-physics" }
+ff-search = { path = "crates/ff-search" }
+ff-testkit = { path = "crates/ff-testkit" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1"
+libtest-mimic = "0.8"
+windows-sys = { version = "0.101" }
+libc = "0.2"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+missing_debug_implementations = "allow"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# A 1:1 port keeps the C# signatures and index arithmetic; these fight that.
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+new_without_default = "allow"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+debug = "line-tables-only"
