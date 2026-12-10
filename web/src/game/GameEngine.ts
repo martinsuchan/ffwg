@@ -225,6 +225,18 @@ export class GameEngine {
     return this.room.replayRound(symbol);
   }
 
+  /** windoze replay: `symbol` drives a fish the level script still holds busy
+   *  until a blocked push it waits for - see Controls.waitsForScript. */
+  replayWaitsForScript(symbol: string): boolean {
+    return this.room.replayWaitsForScript(symbol);
+  }
+
+  /** One replay round that plays that blocked push (candidate `attempt`)
+   *  instead of a recorded move - see Room.replayTouch. */
+  tickReplayTouch(lastSymbol: string | null, attempt: number): "settling" | "touched" | "none" {
+    return this.room.replayTouch(lastSymbol, attempt);
+  }
+
   /** Settle pending falls at the start of a briefcase auto-play "show" round -
    *  see docs/031. The show drives the round itself (player input disabled). */
   beginShowRound(): void {

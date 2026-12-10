@@ -1,11 +1,11 @@
 using System.Runtime.CompilerServices;
-using System.Text;
 
 namespace FishFillets.Physics.Tests.Micro;
 
 /// <summary>
 /// A hand-drawn micro-level for the regression suite: a few-dozen-cell room in
-/// ASCII, with a header saying what it is for and what its optimum is.
+/// ASCII (<see cref="LvlFormat"/>, which owns the map and legend syntax), with a
+/// header saying what it is for and what its optimum is.
 ///
 /// <code>
 /// # expect: 4                  optimal length, or "none" for unsolvable
@@ -13,6 +13,10 @@ namespace FishFillets.Physics.Tests.Micro;
 /// # why:    free text - any key that is not one of the below is a comment
 /// # detour: lllul              a valid but longer solution, for the window optimiser
 /// # known-bug: admissible=C3   checks this level is known to fail, with the bug's id
+/// # lesson: free text          what a scenario level teaches (solver/scenarios)
+/// # trap: rrd -> dead          a tempting line: legal and still solvable before its last
+///                              move; that move kills a fish (dead), leaves no solution
+///                              (lost), or is refused by the engine (blocked)
 /// # s: fish_small &gt; goal_alive  legend: char, kind, facing (&lt; or &gt;), goal
 /// # A: item_light goal_out
 /// XXXXXXXXXX
@@ -51,6 +55,12 @@ internal sealed class MicroLevel
 
     public string? Detour { get; init; }
 
+    /// <summary>What a scenario level teaches, one line; null outside <c>solver/scenarios</c>.</summary>
+    public string? Lesson { get; init; }
+
+    /// <summary>Tempting move lines whose last move is the mistake, with what it causes.</summary>
+    public IReadOnlyList<(string Moves, TrapOutcome Outcome)> Traps { get; init; } = [];
+
     public required LevelJson Json { get; init; }
 
     public Level Build() => Level.Build(Json);
@@ -73,139 +83,48 @@ internal sealed class MicroLevel
 
     public static MicroLevel Parse(string name, string text)
     {
-        var legend = new List<(char Key, string Kind, bool IsLeft, string Goal)>();
+        LvlFile file = LvlFormat.Parse(name, text);
         var tags = new List<string>();
         var bugs = new Dictionary<string, string>();
+        var traps = new List<(string, TrapOutcome)>();
         int? expect = null;
         bool expectSeen = false;
-        string? detour = null;
-        var map = new List<string>();
-        bool mapEnded = false;
 
-        foreach (string raw in text.Replace("\r\n", "\n").TrimStart('﻿').Split('\n'))
+        foreach ((string key, string value) in file.Headers)
         {
-            string line = raw.TrimEnd();
-            if (line.StartsWith('#'))
+            switch (key)
             {
-                if (map.Count > 0)
-                {
-                    throw Error(name, "header line after the map");
-                }
-
-                string body = line[1..].Trim();
-                int colon = body.IndexOf(':');
-                if (colon <= 0)
-                {
-                    continue; // plain comment
-                }
-
-                string key = body[..colon].Trim();
-                string value = body[(colon + 1)..].Trim();
-
-                if (key.Length == 1)
-                {
-                    legend.Add(ParseLegend(name, key[0], value));
-                    continue;
-                }
-
-                switch (key)
-                {
-                    case "expect":
-                        expectSeen = true;
-                        expect = value == "none" ? null : int.Parse(value);
-                        break;
-                    case "tags":
-                        tags.AddRange(value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
-                        break;
-                    case "detour":
-                        detour = value;
-                        break;
-                    case "known-bug":
-                        foreach (string entry in value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                case "expect":
+                    expectSeen = true;
+                    expect = value == "none" ? null : int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+                case "tags":
+                    tags.AddRange(value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+                    break;
+                case "known-bug":
+                    foreach (string entry in value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string[] parts = entry.Split('=', 2, StringSplitOptions.TrimEntries);
+                        if (parts.Length != 2)
                         {
-                            string[] parts = entry.Split('=', 2, StringSplitOptions.TrimEntries);
-                            if (parts.Length != 2)
-                            {
-                                throw Error(name, $"known-bug entry must be check=ID: '{entry}'");
-                            }
-
-                            bugs[parts[0]] = parts[1];
+                            throw Error(name, $"known-bug entry must be check=ID: '{entry}'");
                         }
 
-                        break;
-                    default:
-                        break; // any other key is a comment (why, note, ...)
-                }
+                        bugs[parts[0]] = parts[1];
+                    }
 
-                continue;
+                    break;
+                case "trap":
+                    traps.Add(ParseTrap(name, value));
+                    break;
+                default:
+                    break; // detour and lesson are read below; anything else is a comment (why, note, ...)
             }
-
-            if (line.Length == 0)
-            {
-                mapEnded |= map.Count > 0;
-                continue;
-            }
-
-            if (mapEnded)
-            {
-                throw Error(name, "blank line inside the map");
-            }
-
-            map.Add(line);
         }
 
         if (!expectSeen)
         {
             throw Error(name, "missing '# expect:' (a number, or 'none')");
-        }
-
-        if (map.Count == 0)
-        {
-            throw Error(name, "no map");
-        }
-
-        int width = map.Max(l => l.Length);
-        int height = map.Count;
-
-        var cells = new Dictionary<char, List<(int X, int Y)>>();
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < map[y].Length; x++)
-            {
-                char c = map[y][x];
-                if (c == '.')
-                {
-                    continue;
-                }
-
-                if (c != 'X' && !legend.Any(l => l.Key == c))
-                {
-                    throw Error(name, $"map character '{c}' at ({x},{y}) is not in the legend");
-                }
-
-                if (!cells.TryGetValue(c, out List<(int, int)>? list))
-                {
-                    cells[c] = list = [];
-                }
-
-                list.Add((x, y));
-            }
-        }
-
-        var models = new List<ModelJson>();
-        if (cells.TryGetValue('X', out List<(int X, int Y)>? walls))
-        {
-            models.Add(Model("item_fixed", walls, isLeft: true, goal: "goal_no"));
-        }
-
-        foreach ((char key, string kind, bool isLeft, string goal) in legend)
-        {
-            if (!cells.TryGetValue(key, out List<(int X, int Y)>? modelCells))
-            {
-                throw Error(name, $"legend character '{key}' does not appear in the map");
-            }
-
-            models.Add(Model(kind, modelCells, isLeft, goal));
         }
 
         return new MicroLevel
@@ -214,78 +133,58 @@ internal sealed class MicroLevel
             Expect = expect,
             Tags = tags,
             KnownBugs = bugs,
-            Detour = detour,
-            Json = new LevelJson { Name = name, Width = width, Height = height, Models = models },
+            Detour = file.Header("detour"),
+            Lesson = file.Header("lesson"),
+            Traps = traps,
+            Json = file.Json,
         };
     }
 
-    private static (char, string, bool, string) ParseLegend(string name, char key, string value)
+    private static (string, TrapOutcome) ParseTrap(string name, string value)
     {
-        if (key is 'X' or '.')
+        string[] parts = value.Split("->", 2, StringSplitOptions.TrimEntries);
+        if (parts.Length != 2)
         {
-            throw Error(name, $"'{key}' is reserved and cannot be a legend key");
+            throw Error(name, $"trap must be '<moves> -> dead|lost|blocked': '{value}'");
         }
 
-        string[] tokens = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length == 0)
+        string moves = string.Concat(parts[0].Where(c => !char.IsWhiteSpace(c)));
+        // The outcome may be followed by a comment: "-> dead   (the bar falls on it)".
+        string outcome = parts[1].Split(' ', 2)[0];
+        if (moves.Length == 0)
         {
-            throw Error(name, $"legend '{key}' has no kind");
+            throw Error(name, $"trap has no moves: '{value}'");
         }
 
-        string kind = tokens[0];
-        bool isFish = kind.StartsWith("fish_", StringComparison.Ordinal);
-        bool isLeft = true;
-        string goal = isFish ? "goal_escape" : "goal_no";
-
-        foreach (string token in tokens.Skip(1))
+        return outcome switch
         {
-            switch (token)
-            {
-                case "<": isLeft = true; break;
-                case ">": isLeft = false; break;
-                case "goal_escape" or "goal_out" or "goal_alive" or "goal_no": goal = token; break;
-                default: throw Error(name, $"legend '{key}': unknown token '{token}'");
-            }
-        }
-
-        return (key, kind, isLeft, goal);
-    }
-
-    private static ModelJson Model(string kind, List<(int X, int Y)> cells, bool isLeft, string goal)
-    {
-        int minX = cells.Min(c => c.X), minY = cells.Min(c => c.Y);
-        int maxX = cells.Max(c => c.X), maxY = cells.Max(c => c.Y);
-        var occupied = cells.ToHashSet();
-
-        var shape = new StringBuilder();
-        for (int y = minY; y <= maxY; y++)
-        {
-            for (int x = minX; x <= maxX; x++)
-            {
-                shape.Append(occupied.Contains((x, y)) ? 'X' : '.');
-            }
-
-            shape.Append('\n');
-        }
-
-        return new ModelJson
-        {
-            Kind = kind,
-            X = minX,
-            Y = minY,
-            Shape = shape.ToString(),
-            Goal = goal,
-            IsLeft = isLeft,
+            "dead" => (moves, TrapOutcome.Dead),
+            "lost" => (moves, TrapOutcome.Lost),
+            "blocked" => (moves, TrapOutcome.Blocked),
+            _ => throw Error(name, $"trap outcome must be dead, lost or blocked: '{value}'"),
         };
     }
 
-    private static InvalidDataException Error(string name, string message) => new($"{name}.lvl: {message}");
+    private static InvalidDataException Error(string name, string message) => LvlFormat.Error(name, message);
+}
+
+/// <summary>What a scenario trap's last move causes.</summary>
+internal enum TrapOutcome
+{
+    /// <summary>A fish dies (<see cref="Room.IsSolvable"/> turns false).</summary>
+    Dead,
+
+    /// <summary>Everyone is alive, but no sequence of moves solves the level any more.</summary>
+    Lost,
+
+    /// <summary>The engine refuses the move (<see cref="Room.ApplyMove"/> returns false): nothing happens.</summary>
+    Blocked,
 }
 
 /// <summary>The micro-level set, loaded once from the source tree.</summary>
 internal static class MicroCorpus
 {
-    private static readonly Lazy<IReadOnlyList<MicroLevel>> Lazy = new(Load, isThreadSafe: true);
+    private static readonly Lazy<IReadOnlyList<MicroLevel>> Lazy = new(() => Load(Path.Combine(SourceDir, "Levels")), isThreadSafe: true);
 
     /// <summary>The test sources' Micro directory - levels and the baseline live beside the code that reads them.</summary>
     public static string SourceDir { get; } = ThisDir();
@@ -313,11 +212,31 @@ internal static class MicroCorpus
 
     public const string None = "(none)";
 
-    private static IReadOnlyList<MicroLevel> Load() =>
-        Directory.EnumerateFiles(Path.Combine(SourceDir, "Levels"), "*.lvl")
+    /// <summary>Every <c>*.lvl</c> in <paramref name="directory"/>, in name order.</summary>
+    public static IReadOnlyList<MicroLevel> Load(string directory) =>
+        Directory.EnumerateFiles(directory, "*.lvl")
             .OrderBy(p => p, StringComparer.Ordinal)
             .Select(p => MicroLevel.Parse(Path.GetFileNameWithoutExtension(p), File.ReadAllText(p)))
             .ToList();
 
     private static string ThisDir([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+}
+
+/// <summary>
+/// The scenario set (<c>solver/scenarios</c>, which <c>ffgame</c> also plays): one small
+/// level per classic item situation -
+/// pushing, lifting, setting down, dropping, sliding on, handing over, propping, dodging -
+/// each with a lesson and the trap it guards against (solver/docs/039). Kept out of the
+/// solver matrix and the node-count baseline on purpose; <see cref="ScenarioTests"/> judges it.
+/// </summary>
+internal static class ScenarioCorpus
+{
+    private static readonly Lazy<IReadOnlyList<MicroLevel>> Lazy = new(() => MicroCorpus.Load(Dir), isThreadSafe: true);
+
+    /// <summary><c>solver/scenarios</c>, found from this source file (Micro → test project → tests → solver).</summary>
+    public static string Dir { get; } = Path.GetFullPath(Path.Combine(MicroCorpus.SourceDir, "..", "..", "..", "scenarios"));
+
+    public static IReadOnlyList<MicroLevel> All => Lazy.Value;
+
+    public static MicroLevel Get(string name) => All.Single(l => l.Name == name);
 }

@@ -29,7 +29,7 @@ internal partial class EditorJsonContext : JsonSerializerContext
 /// That is why <see cref="LevelJson.SourceLevel"/> is stamped on save and the
 /// solver re-checks its answers against the real level.</para>
 /// </summary>
-internal sealed class LevelDocument
+internal sealed class LevelDocument : IBoard
 {
     private LevelDocument(LevelJson json, string name)
     {
@@ -53,6 +53,27 @@ internal sealed class LevelDocument
     /// declare it first (<c>room = addModel("item_fixed", 0, 0, ...)</c>).
     /// </summary>
     public int WallIndex { get; private set; } = -1;
+
+    /// <summary>
+    /// The document as the room view draws it. Built fresh on every read: the
+    /// document is edited in place, and rebuilding a few hundred cells per
+    /// render costs nothing next to keeping a cache in step with every edit.
+    /// </summary>
+    public IReadOnlyList<BoardModel> BoardModels
+    {
+        get
+        {
+            var models = new List<BoardModel>(Json.Models.Count);
+            for (int i = 0; i < Json.Models.Count; i++)
+            {
+                ModelJson model = Json.Models[i];
+                (int X, int Y)[] cells = [.. Marks(model.Shape).Select(m => (model.X + m.X, model.Y + m.Y))];
+                models.Add(new BoardModel(model.Kind, i == WallIndex ? BoardFlags.Wall : BoardFlags.None, cells));
+            }
+
+            return models;
+        }
+    }
 
     public static LevelDocument Load(string path)
     {

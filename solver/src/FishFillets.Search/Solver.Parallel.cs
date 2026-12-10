@@ -72,6 +72,7 @@ public sealed partial class Solver
         int deepestF = 0;
         double nextReport = options.ProgressSeconds;
         int keySize = _codec.CompactSize;
+        bool observed = options.Observer is not null;
 
         while (_queue.TryPop(out int first, out int f))
         {
@@ -93,7 +94,12 @@ public sealed partial class Solver
                 continue;
             }
 
-            deepestF = Math.Max(deepestF, f);
+            if (f > deepestF)
+            {
+                deepestF = f;
+                _layers.Add((f, expanded));
+            }
+
             RunPhaseOne(threads, count);
             _stuck.TrimIfFull();
 
@@ -127,6 +133,11 @@ public sealed partial class Solver
 
                 int baseIndex = slot * _symbols.Length;
                 int parentEstimate = _store.Estimate(parent);
+                if (observed)
+                {
+                    TrackBest(parent, g);
+                }
+
                 for (int c = 0; c < _batchChildren[slot]; c++)
                 {
                     int o = baseIndex + c;
@@ -174,12 +185,17 @@ public sealed partial class Solver
                     _queue.Push(child, Priority(g + 1, guide));
                 }
 
-                ReportProgress(options, stopwatch, expanded, f, ref nextReport);
+                ReportProgress(options, stopwatch, expanded, f, parent, ref nextReport);
                 EndStuckProbation(expanded);
 
                 if (expanded >= options.MaxNodes)
                 {
                     return Abandoned("node limit reached", expanded, generated, deepestF, stopwatch);
+                }
+
+                if ((expanded & 0xFFF) == 0 && MemoryStop(expanded, generated, deepestF) is { } memoryStatus)
+                {
+                    return Abandoned(memoryStatus, expanded, generated, deepestF, stopwatch);
                 }
             }
 

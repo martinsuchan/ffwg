@@ -63,15 +63,10 @@ public sealed class SolutionSmoother
     /// <summary>A safety cap on step 1 + step 2 rounds (each round strictly improves; a few are typical).</summary>
     private const int MaxRounds = 1000;
 
+    // The room and the twin-canonical state keys (identical items merged, as A*
+    // does: ItemSymmetry, docs/022).
+    private readonly SolutionTrace _trace;
     private readonly Room _room;
-    private readonly byte[] _keyBuf;
-
-    // Classes of identical items (ItemSymmetry, docs/022), as slots of the state
-    // key: their 5-byte fields are sorted within a class, so a state in which two
-    // identical items traded places counts as the same state. The physics cannot
-    // tell them apart (checked by SymmetrySound), so one stands in for the other.
-    private readonly int[][] _classes;
-    private readonly byte[] _fieldBuf;
 
     // The current solution and its trace: _keys[i] / _snaps[i] = the state before
     // move i (so after move i-1); _keys[n] = the final state.
@@ -86,10 +81,8 @@ public sealed class SolutionSmoother
 
     public SolutionSmoother(Level level)
     {
-        _room = new Room(level);
-        _keyBuf = new byte[_room.StateKeySize];
-        _classes = ItemSymmetry.Classes(level, level.MutableModels);
-        _fieldBuf = new byte[_keyBuf.Length];
+        _trace = new SolutionTrace(level);
+        _room = _trace.Room;
     }
 
     /// <summary>Fish switches: places where two consecutive moves belong to different fish.</summary>
@@ -189,57 +182,11 @@ public sealed class SolutionSmoother
 
     // ------------------------------------------------------------ the trace --
 
-    private bool Solves(string moves) => SolutionValidator.Validate(_room, moves) is { Solved: true };
+    private bool Solves(string moves) => _trace.Solves(moves);
 
-    private string Key()
-    {
-        _room.WriteStateKey(_keyBuf);
-        foreach (int[] members in _classes)
-        {
-            Canonicalize(members);
-        }
+    private string Key() => _trace.Key();
 
-        return Encoding.Latin1.GetString(_keyBuf);
-    }
-
-    /// <summary>Sorts the 5-byte key fields of one class of identical items into its slots.</summary>
-    private void Canonicalize(int[] members)
-    {
-        const int F = 5;
-        Span<byte> key = _keyBuf;
-        // Insertion sort: classes are small, and usually already in order.
-        for (int i = 1; i < members.Length; i++)
-        {
-            key.Slice(members[i] * F, F).CopyTo(_fieldBuf);
-            ReadOnlySpan<byte> v = _fieldBuf.AsSpan(0, F);
-            int j = i - 1;
-            while (j >= 0 && key.Slice(members[j] * F, F).SequenceCompareTo(v) > 0)
-            {
-                key.Slice(members[j] * F, F).CopyTo(key.Slice(members[j + 1] * F, F));
-                j--;
-            }
-
-            v.CopyTo(key.Slice(members[j + 1] * F, F));
-        }
-    }
-
-    private string[] Trace(string moves)
-    {
-        var keys = new string[moves.Length + 1];
-        _room.Reset();
-        keys[0] = Key();
-        for (int i = 0; i < moves.Length; i++)
-        {
-            if (!_room.ApplyMove(moves[i]))
-            {
-                throw new InvalidOperationException($"move {i} ('{moves[i]}') is not possible");
-            }
-
-            keys[i + 1] = Key();
-        }
-
-        return keys;
-    }
+    private string[] Trace(string moves) => _trace.Trace(moves);
 
     private void Load(string moves)
     {

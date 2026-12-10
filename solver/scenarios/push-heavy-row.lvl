@@ -1,0 +1,22 @@
+# expect: 20
+# tags:   push, heavy, chain, order, two-fish
+# lesson: One push moves a whole row of items, but only if the pushing fish can move every item in it: a row with steel in it is for the big fish. The small fish must step aside to let it pass.
+# trap:   r r -> blocked      (the small fish cannot push a row that holds steel)
+# why:    a light block and a steel block stand nose to tail in the corridor;
+#         the big fish pushes both at once into the deep pit. The small fish
+#         is between them, so it has to wait in the alcove above while the big
+#         fish passes underneath.
+# s: fish_small >
+# b: fish_big >
+# a: item_light
+# H: item_heavy
+XXXXXXXXXXXXXXX
+XXXXXX...XXXXXX
+XXXXXX...XXXXXX
+X.bbbb.sss.aH..
+X.bbbb.....aH..
+XXXXXXXXXXXXX.X
+XXXXXXXXXXXXX.X
+XXXXXXXXXXXXX.X
+XXXXXXXXXXXXX.X
+XXXXXXXXXXXXXXX

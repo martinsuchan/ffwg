@@ -147,6 +147,9 @@ export class ReplayScene extends Phaser.Scene {
   private levelData!: LevelData;
   private moves!: string;
   private moveIndex = 0;
+  /** Next blocked-push candidate to try while the level script holds the next
+   *  move's fish busy (windoze, see tick()); -1 = none left for this move. */
+  private scriptTouchAttempt = 0;
   /** Where Escape goes back to - a real distinction the original also has
    *  (P from a live level vs. the world map's Pedometer "Replay" button
    *  are genuinely different entry points there too, see docs/027):
@@ -356,6 +359,7 @@ export class ReplayScene extends Phaser.Scene {
     this.engine = new GameEngine(this.levelData);
     this.pendingPlanInterrupt = false;
     this.moveIndex = 0;
+    this.scriptTouchAttempt = 0;
     this.gameOver = false;
     this.idleRoundsAfterMoves = 0;
     this.statusText.setText(this.hintText());
@@ -519,8 +523,23 @@ export class ReplayScene extends Phaser.Scene {
     const cyclesElapsed = this.cyclesThisRound;
 
     const symbol = this.moveIndex < this.moves.length ? this.moves[this.moveIndex] : null;
-    if (this.engine.tickReplay(symbol)) {
+    if (symbol !== null && this.scriptTouchAttempt >= 0 && this.levelScript && this.engine.replayWaitsForScript(symbol)) {
+      // windoze: the next move drives the extra couple, but the script still
+      // holds them busy - it waits for the big fish's blocked push against the
+      // bonus window, which was never recorded (a blocked move records
+      // nothing). Play it, one candidate per round, until the script lets go;
+      // with no candidate left, drive the move anyway as before (docs/035).
+      const last = this.moveIndex > 0 ? this.moves[this.moveIndex - 1] : null;
+      const result = this.engine.tickReplayTouch(last, this.scriptTouchAttempt);
+      if (result === "touched") {
+        this.scriptTouchAttempt++;
+      } else if (result === "none") {
+        this.scriptTouchAttempt = -1;
+        if (this.engine.tickReplay(symbol)) this.moveIndex++;
+      }
+    } else if (this.engine.tickReplay(symbol)) {
       this.moveIndex++;
+      this.scriptTouchAttempt = 0;
     }
     // legacy Room::prepareRound/fallout -> interruptPlan, as in LevelScene
     // (docs/082). Kept pending while the script is still booting.

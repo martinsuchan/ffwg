@@ -78,6 +78,22 @@ internal static class StuckAnalysis
             }
         }
 
+        // An output plug with capacity left (windoze's spuntik, the hole in the
+        // bonus window's wall) is an exit: a fish pushing into it leaves the room
+        // (Rules::touchSpec), the plug's capacity drops and, spent, it becomes a
+        // normal item. So it is never scenery while it can still let a fish out:
+        // freezing it would leave its capacity out of the state key (and out of
+        // RestoreMobile), and walling it would seal a room whose only way out it
+        // is (windoze-bonus).
+        for (int i = 0; i < level.ModelCount; i++)
+        {
+            ref readonly ModelState plug = ref room.State(i);
+            if (!gone[i] && plug.OutDir != Dir.No && plug.OutCapacity > 0)
+            {
+                mobile[i] = true;
+            }
+        }
+
         // Models the type rules alone prove immobile can never join the set.
         var canEverMove = new bool[level.Models.Length];
         foreach (int i in level.MutableModels)

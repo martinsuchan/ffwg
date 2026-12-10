@@ -377,6 +377,25 @@ export class Rules {
     }
   }
 
+  /** A push in `dir` that is blocked and does nothing but record the touch:
+   *  the branch of actionMoveDir that ends in setTouched, without the moving
+   *  or going-out branches. Used by the watchable replay to reproduce a blocked
+   *  push the recording could not contain (see Room.replayTouch).
+   *  @return whether the push was blocked and the touch recorded. */
+  touchIfBlocked(dir: Dir): boolean {
+    if (!this.isTouchOnly(dir)) return false;
+    this.setTouched(dir);
+    return true;
+  }
+
+  /** Whether a push in `dir` would be blocked and only record a touch (no move,
+   *  no going out through an output plug). Changes nothing. */
+  isTouchOnly(dir: Dir): boolean {
+    if (this.canMoveOthers(dir, this.model.power)) return false;
+    const resist = this.m.getResist(dir);
+    return !(resist.length === 1 && resist[0].isOutDir(dir));
+  }
+
   /** legacy Rules::getTouchDir() - direction this model is pushing against
    *  something it can't move this round, or Dir.NO. */
   getTouchDir(): Dir {

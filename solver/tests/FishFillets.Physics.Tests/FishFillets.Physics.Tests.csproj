@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\FishFillets.Physics\FishFillets.Physics.csproj" />
     <ProjectReference Include="..\..\src\FishFillets.Search\FishFillets.Search.csproj" />
     <ProjectReference Include="..\..\src\FishFillets.Cli\FishFillets.Cli.csproj" />
+    <ProjectReference Include="..\..\src\FishFillets.Harness\FishFillets.Harness.csproj" />
   </ItemGroup>
 
 </Project>

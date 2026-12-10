@@ -1,0 +1,17 @@
+# expect: 11
+# tags:   lift, carry, light, death
+# lesson: Swimming up under a light item lifts it on your back. To set it down, swim out from under it sideways; swimming down lets it fall on you.
+# trap:   uruuu d -> dead     (down with the lid on its back: the lid falls after it)
+# why:    the lid lies across the only hole in the floor. The fish rises
+#         through the hole, carrying the lid, and swims off sideways; the lid
+#         drops back onto the floor's rim behind it.
+# s: fish_small >
+# a: item_light
+XXXXXXXXXXXX
+X..........X
+X...........
+X.aaaaa....X
+XXX...XXXXXX
+X..........X
+X.sss......X
+XXXXXXXXXXXX

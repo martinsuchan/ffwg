@@ -48,15 +48,33 @@ internal sealed class StateStore
     private int[] _buckets;           // 1-based index of the first state in each chain, 0 = empty
     private int _mask;
     private int _count;
+    private int _nextGrowAt;          // count at which the buckets are next offered a doubling
+
+    // Past 2^30 slots the doubled array would exceed .NET's array length limit.
+    private const int MaxBuckets = 1 << 30;
 
     public StateStore(int keySize, int initialBuckets = 1 << 12)
     {
         _keySize = keySize;
         _buckets = new int[initialBuckets];
         _mask = initialBuckets - 1;
+        _nextGrowAt = initialBuckets;
     }
 
     public int Count => _count;
+
+    /// <summary>
+    /// Asked before the bucket array doubles, with the bytes the new array takes
+    /// (the old one is still held while it is filled). Null always grows. On
+    /// false the table stays as it is and keeps filling at a load factor above
+    /// one - longer chains, slower lookups, but every state still fits - and the
+    /// gate is asked again only once the count doubles again
+    /// (<see cref="MemoryGuard.Lease.CanGrow"/>, solver/docs/041).
+    /// </summary>
+    public Func<long, bool>? GrowthGate { get; set; }
+
+    /// <summary>Bucket slots; below <see cref="Count"/> once a <see cref="GrowthGate"/> has refused a doubling.</summary>
+    public int BucketCount => _buckets.Length;
 
     public void Clear()
     {
@@ -77,6 +95,7 @@ internal sealed class StateStore
         }
 
         _count = 0;
+        _nextGrowAt = _buckets.Length;
     }
 
     /// <summary>
@@ -103,9 +122,9 @@ internal sealed class StateStore
             }
         }
 
-        if (_count >= _buckets.Length)
+        if (_count >= _nextGrowAt)
         {
-            GrowBuckets();
+            TryGrowBuckets();
         }
 
         int index = _count;
@@ -190,6 +209,21 @@ internal sealed class StateStore
         _estimate[c] = new ushort[ChunkSize];
         _move[c] = new byte[ChunkSize];
         _keys[c] = new byte[ChunkSize * _keySize];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void TryGrowBuckets()
+    {
+        if (_buckets.Length < MaxBuckets
+            && (GrowthGate is null || GrowthGate((long)_buckets.Length * 2 * sizeof(int))))
+        {
+            GrowBuckets();
+            _nextGrowAt = _buckets.Length;
+        }
+        else
+        {
+            _nextGrowAt = (int)Math.Min((long)_nextGrowAt * 2, int.MaxValue);
+        }
     }
 
     private void GrowBuckets()

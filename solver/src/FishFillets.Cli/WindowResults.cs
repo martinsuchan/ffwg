@@ -25,6 +25,13 @@ public sealed record WindowRound(
     long Nodes, double Seconds, string Note, string Recorded)
 {
     public (string, int, int, string) Key => (Level, Window, Stride, Heuristic);
+
+    /// <summary>
+    /// A <c>improve --deep</c> run rather than a round: stride 0, window = its
+    /// largest window. It searched only the sites where the solution differs from
+    /// the reference, so it covers no stretch of the whole solution.
+    /// </summary>
+    public bool IsDeep => Stride == 0;
 }
 
 /// <summary>
@@ -158,9 +165,14 @@ public static class WindowResults
         {
             (int best, int bundled) = facts(g.Key);
             int now = bundled > 0 ? Math.Min(bundled, g.Min(r => r.To)) : g.Min(r => r.To);
-            int? complete = g.Where(r => r.NotSearched == 0).Select(r => (int?)r.Window).DefaultIfEmpty(null).Max();
-            WindowRound largest = g.OrderByDescending(r => r.Window).ThenByDescending(r => r.Recorded, StringComparer.Ordinal).First();
-            int? covered = g.Where(r => r.Covered is not null).Select(r => r.Covered).DefaultIfEmpty(null).Max();
+            // A deep run (stride 0) searched only the sites, so it proves nothing
+            // about the whole solution: it counts for "now", rounds, nodes and
+            // seconds, not for how far the level is covered.
+            var whole = g.Where(r => !r.IsDeep).ToList();
+            int? complete = whole.Where(r => r.NotSearched == 0).Select(r => (int?)r.Window).DefaultIfEmpty(null).Max();
+            WindowRound largest = (whole.Count > 0 ? whole : g.ToList())
+                .OrderByDescending(r => r.Window).ThenByDescending(r => r.Recorded, StringComparer.Ordinal).First();
+            int? covered = whole.Where(r => r.Covered is not null).Select(r => r.Covered).DefaultIfEmpty(null).Max();
             values.Add(
             [
                 g.Key, Nz(best), Nz(bundled), now, covered, complete, largest.Window, largest.Stride, largest.Limited,

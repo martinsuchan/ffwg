@@ -1,0 +1,15 @@
+# expect: 12
+# tags:   push, goal_out, goal_alive, corner
+# lesson: An item marked to leave goes out across the open edge. Push it from the side away from the exit; an item pushed against a wall can never be pushed back off it.
+# trap:   l -> lost           (the block goes against the left wall's side, where no fish fits behind it)
+# why:    the fish stays (goal_alive); the block has to leave on the right.
+#         The fish starts on the wrong side, facing it. The tempting push
+#         moves it left, to where a three-wide fish no longer fits between it
+#         and the wall, so it can never come back.
+# s: fish_small < goal_alive
+# a: item_light goal_out
+XXXXXXXXXX
+X........X
+X........X
+X...asss..
+XXXXXXXXXX

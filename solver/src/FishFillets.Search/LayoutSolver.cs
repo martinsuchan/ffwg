@@ -390,6 +390,7 @@ public sealed class LayoutSolver
 
     public SolveResult Solve(SolveOptions options)
     {
+        using MemoryGuard.Lease? memory = options.Memory?.Register();
         var stopwatch = Stopwatch.StartNew();
         _weight = options.Weight;
         _room.Reset();
@@ -472,6 +473,11 @@ public sealed class LayoutSolver
             if (expanded >= options.MaxNodes)
             {
                 return Abandoned("node limit reached", expanded, generated, deepestF, stopwatch);
+            }
+
+            if ((expanded & 0xFFF) == 0 && memory is not null && memory.ShouldStop(0, out string memoryWhy))
+            {
+                return Abandoned($"memory limit reached ({memoryWhy})", expanded, generated, deepestF, stopwatch);
             }
 
             if (options.TimeLimit is { } limit && stopwatch.Elapsed > limit)

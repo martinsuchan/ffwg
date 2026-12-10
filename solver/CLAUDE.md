@@ -13,18 +13,21 @@ rendering, Lua, audio or UI. Independent of `web/`; shares only the rules and le
 ```
 src/FishFillets.Physics/   rules: Level, Room, ApplyMove, IsSolved (its own port of legacy/src/level)
 src/FishFillets.Search/    A*, window optimiser, level reduction, stuck detection, heuristics
-src/FishFillets.Cli/       `ffsolve` (solve, improve, smooth, verify, results, reduce, info, bench)
-src/FishFillets.Editor/    `ffedit`, WPF editor for simplifying levels
+src/FishFillets.Cli/       `ffsolve` (solve, improve, smooth, verify, trace, results, reduce, info, ladder, bench)
+src/FishFillets.Editor/    `ffedit`, WPF editor for simplifying levels + live search view (`--watch`, docs/033)
+src/FishFillets.Harness/   `ffgame`, stateless text CLI for AI agents to play levels (docs/038)
 tests/                     MSTest suite
-levels/*.json              exported level geometry (generated, checked in)
-solutions/                 solutions shorter than the bundled ones
+levels/*.json              exported level geometry (generated, checked in); levels/images.json = live-view pictures
+scenarios/*.lvl            hand-written item scenarios: tests + `ffgame` (docs/039)
+solutions/                 solutions shorter than the archive's (legacy/solution/old)
 docs/                      milestone log, hall of fame, results.csv, window-results.csv
+report/                    solver summary page (index.html cs, en.html; render-levels.py draws img/)
 ```
 
 ## Build, run, test
 
 ```
-scripts\build-solver.ps1              # build + regression suite (~580 tests, seconds)
+scripts\build-solver.ps1              # build + regression suite (~1,660 tests, under a minute)
 scripts\build-solver.ps1 -Publish     # + Native AOT exe and smoke test (needs VS C++ workload)
 scripts\build-solver.ps1 -KnownBugs   # only the [TestCategory("KnownBug")] tests
 dotnet run --project src\FishFillets.Cli -c Release -- <command> [options]   # from solver/
@@ -43,6 +46,8 @@ Use the AOT exe for quick commands, but the **JIT build for long searches** (dyn
   deliberate change with `$env:UPDATE_BASELINE=1` and commit the CSV diff.
 - Pruning/heuristics must stay admissible where optimality is claimed — the micro-level
   suite checks them against an independent full-state BFS in every reachable state.
-- `levels/*.json` is generated from the legacy Lua by the web loader
-  (`scripts\export-levels.ps1`); don't hand-edit it.
+- `levels/*.json` (and `levels/images.json`) is generated from the legacy Lua by the web
+  loader (`scripts\export-levels.ps1`); don't hand-edit it. Hand-simplified levels
+  and cut-outs (`<level>-simple.json`, `windoze-bonus.json`) are the exception: made by
+  hand (`ffedit`), not by the export.
 - A fixed `KnownBug` test going green means: delete that level's `known-bug:` entry.

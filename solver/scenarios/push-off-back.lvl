@@ -1,0 +1,15 @@
+# expect: 13
+# tags:   push, support, death, two-fish
+# lesson: Never push an item that lies only on a fish's back - the fish under it dies. Let the carrier swim out from under it instead.
+# trap:   r r -> dead         (the small fish pushes the block along the big fish's back)
+# why:    the block on the big fish's back blocks the small fish's way. The
+#         big fish swims right, out from under it; the block drops behind it
+#         and the small fish passes above.
+# s: fish_small >
+# b: fish_big <
+# a: item_light
+XXXXXXXXXXXX
+Xsss.a......
+X...bbbb....
+X...bbbb....
+XXXXXXXXXXXX

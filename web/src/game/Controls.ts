@@ -1,4 +1,6 @@
 import { Cube } from "./Cube";
+import { Dir } from "./Dir";
+import { isExtraFishKind } from "./ModelFactory";
 import { InputProvider, KeyControl, Unit } from "./Unit";
 
 /**
@@ -86,6 +88,42 @@ export class Controls {
       }
     }
     return false;
+  }
+
+  /** Whether `symbol` belongs to a fish that the level script still holds busy
+   *  and that only the script can release: windoze's extra couple, frozen until
+   *  the big fish pushes against the bonus window (docs/035). Replay ignores
+   *  `busy` when it drives a symbol, but the recording itself shows that the
+   *  script had released the fish before this move. */
+  waitsForScript(symbol: string): boolean {
+    const unit = this.units.find((u) => u.dirOf(symbol) !== null);
+    return !!unit && unit.willMove() && unit.cube.busy && isExtraFishKind(unit.cube.kind);
+  }
+
+  /** Replays a blocked push that the recording could not contain: a blocked
+   *  move changes nothing, so it was never recorded, yet it is what windoze's
+   *  script waits for (`big:getTouchDir()` and `bonuslevel:getTouchDir()`).
+   *  Tries candidate number `attempt` (one per round, until the script lets the
+   *  waiting fish go): every fish that can drive and every direction it faces
+   *  where a push is blocked, the fish of `lastSymbol` first and its own
+   *  direction before the others (the player kept pushing the same way).
+   *  @return false when no candidate is left. */
+  touchForScript(lastSymbol: string | null, attempt: number): boolean {
+    const order = [Dir.UP, Dir.DOWN, Dir.LEFT, Dir.RIGHT];
+    const owner = lastSymbol === null ? -1 : this.units.findIndex((u) => u.dirOf(lastSymbol) !== null);
+    const units = owner < 0 ? this.units : [this.units[owner], ...this.units.filter((_, i) => i !== owner)];
+    const candidates: [Unit, Dir][] = [];
+    for (const unit of units) {
+      const first = lastSymbol === null ? null : unit.dirOf(lastSymbol);
+      const dirs = first === null ? order : [first, ...order.filter((d) => d !== first)];
+      for (const dir of dirs) {
+        if (unit.canTouchOnly(dir)) candidates.push([unit, dir]);
+      }
+    }
+    if (attempt >= candidates.length) return false;
+    const [unit, dir] = candidates[attempt];
+    unit.cube.rules.touchIfBlocked(dir);
+    return true;
   }
 
   /** One round of input resolution. @return whether a fish moved/turned

@@ -1,0 +1,20 @@
+# expect: 19
+# tags:   lift, heavy, hold, order, two-fish, death
+# lesson: The big fish can lift steel. Hold it up until the small fish has slipped through, and never swim down with it on your back.
+# trap:   UUU D -> dead       (down under the steel lid)
+# trap:   UUUURRR R -> lost   (the big fish leaves; the lid drops back over the hole with the small fish still below)
+# why:    a steel lid closes the only hole in the floor. The small fish cannot
+#         lift it. The big fish lifts it high enough for the small fish to
+#         come up beside it, and only then do both leave.
+# s: fish_small <
+# b: fish_big >
+# H: item_heavy
+XXXXXXXXXX
+X........X
+X.........
+X.........
+X.HHHHHH.X
+XX....XXXX
+X.bbbbsssX
+X.bbbb...X
+XXXXXXXXXX

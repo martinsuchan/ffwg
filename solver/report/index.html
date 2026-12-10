@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fish Fillets solver: co umí</title>
+<meta name="claude:search" content="Souhrnná zpráva o automatickém řešiči logické hry Fish Fillets: A* solver, který dokazuje nejkratší řešení, window optimizer, který zkracuje známá řešení, slepé cesty a plány do budoucna. Stránka s obrázky levelů, grafem dolních mezí a tabulkami výsledků, pozvánka pro nové přispěvatele.">
+<link rel="alternate" hreflang="en" href="en.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero band">
+ <div class="wrap">
+  <div class="top"><span>Fish Fillets – Next Generation · solver · stav k 10. 12. 2026</span><a href="en.html" hreflang="en">English version</a></div>
+  <h1>Dvě rybky, 81 místností a počítač, který hledá nejkratší cestu ven</h1>
+  <p class="lead">Během čtyř měsíců vznikl řešič, který u 16 levelů <b>dokázal</b> nejkratší možné řešení, u 13 levelů zkrátil nejkratší veřejně dostupná řešení o celkem 244 tahů a v 8 levelech překonal dlouholeté rekordy síně slávy. U zbytku hry ale naráží na zeď – a právě tam hledáme nové nápady i lidi.</p>
+  <div class="strip">
+   <figure><img src="img/wc.webp" alt="Level wc: malá místnost se záchodem a dvěma rybkami" width="345" height="330"><figcaption><span class="tag t-ok">dokázáno optimální</span><b>wc · 100 tahů</b>Vyřešeno za 1 s.</figcaption></figure>
+   <figure><img src="img/society.webp" alt="Level society: úzká místnost s ocelovou tyčí" width="360" height="210"><figcaption><span class="tag t-ok">dokázáno optimální</span><b>society · 110 tahů</b>517 mil. pozic, 16 GB paměti, 11 minut.</figcaption></figure>
+   <figure><img src="img/barrel.webp" alt="Level barrel: velká skládka se sudem a mnoha předměty" width="750" height="585"><figcaption><span class="tag t-win">zkráceno</span><b>barrel · 1237 → 1195</b>O 34 tahů pod rekordem síně slávy.</figcaption></figure>
+   <figure><img src="img/corals.webp" alt="Level corals: korálová jeskyně s těžkou trubkou" width="420" height="375"><figcaption><span class="tag t-no">mimo dosah</span><b>corals · 252 tahů</b>Jen 5 předmětů, a přesto nevyřešené.</figcaption></figure>
+  </div>
+  <div class="figs">
+   <div class="fig1"><div class="num">16</div><div class="lab">levelů s dokázaně nejkratším řešením</div></div>
+   <div class="fig1"><div class="num">13</div><div class="lab">levelů zkráceno oproti veřejnému archivu řešení</div></div>
+   <div class="fig1"><div class="num">−244</div><div class="lab">tahů celkem ušetřeno</div></div>
+   <div class="fig1"><div class="num">8</div><div class="lab">nových rekordů síně slávy</div></div>
+  </div>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Oddíly">
+ <a href="#hra">Hra a úloha</a><a href="#astar">A* solver</a><a href="#okna">Window optimizer</a><a href="#slepe">Slepé cesty</a><a href="#galerie">Co jde a co ne</a><a href="#budoucnost">Co dál</a><a href="#pridejte-se">Přidejte se</a>
+</nav>
+
+<main>
+<section id="hra" class="band"><div class="wrap two">
+ <div>
+  <p class="kicker">Hra a úloha</p>
+  <h2>Sokoban s gravitací, dvěma postavami a krutými pravidly</h2>
+  <p>Ve Fish Fillets (ALTAR Interactive 1998, od roku 2004 pod GPL) ovládáte dvě ryby: malá unese jen lehké předměty, velká i ocel. Předměty padají, padající předmět rybu zabije, a malá ryba nesmí nést nic ocelového. Cílem je dostat obě ryby z místnosti, a počítá se <b>každý tah</b> – i obyčejné plavání.</p>
+  <p>Solver je samostatná konzolová aplikace v C#/.NET 11 (<code>ffsolve</code>). Má vlastní přepis pravidel hry. Jeho přesnost hlídá to, že všech 81 referenčních řešení z archivu (jedno na level) dojde do konce a kontrolní součet tisíců náhodných tahů se nesmí změnit. Každé řešení, které solver vydá, se znovu přehraje, než ho ukáže.</p>
+  <p>Úlohou je najít <b>nejkratší</b> řešení, nebo aspoň kratší, než je známé. Síň slávy hry (<code>worldfame.lua</code>) eviduje rekordy hráčů za dvě desetiletí, takže je s čím se měřit. Zná ale jen počty tahů; samotná řešení jako záznamy tahů sbírá Brian Raiter ve svém <a href="https://muppetlabs.com/~breadbox/fillets/">Fish Fillets Solution Archive</a> – nejkratší známé řešení každého levelu od různých hráčů. Odtud pochází naše výchozí sada a dnes v archivu najdete i řadu našich zkrácených řešení.</p>
+ </div>
+ <div class="card">
+  <h3>Proč je to těžké</h3>
+  <ul>
+   <li><b>Stavů je astronomicky mnoho.</b> Stav je poloha a natočení obou ryb plus poloha každého pohyblivého předmětu. I malé levely mají řádově 10<sup>16</sup>–10<sup>17</sup> možných rozmístění, velké mnohem víc.</li>
+   <li><b>Chůze stojí tahy.</b> V Sokobanu se dva stavy lišící se jen tím, kde stojí hráč, dají sloučit. Tady ne: každý krok rybky se počítá, takže poloha ryb ze stavu nikdy nezmizí.</li>
+   <li><b>Předměty nemají cíl.</b> Ve většině levelů nemá žádný předmět cílové pole, takže chybí trik ze Sokobanu, kde se z přiřazení krabic k cílovým polím spočítá, kolik posunů bude potřeba nejméně.</li>
+   <li><b>Řešení jsou dlouhá:</b> od 39 tahů (cannons) po 1999 (map).</li>
+  </ul>
+ </div>
+</div>
+<div class="wrap"><div class="card gloss"><h3>Malý slovníček</h3><dl>
+  <div><dt>A* (čti „A hvězdička“)</dt><dd>Hledání, které zkouší nejdřív nejslibnější pozice. Když odhad zbývajících tahů nikdy nepřecení, je nalezené řešení dokázaně nejkratší.</dd></div>
+  <div><dt>Odhad (heuristika)</dt><dd>Rychlý odhad, kolik tahů ještě zbývá. „Admisibilní“ znamená, že nikdy nepřecení.</dd></div>
+  <div><dt>Dolní mez</dt><dd>Dokázaná záruka „kratší řešení než N tahů neexistuje“, i když řešení samo zatím neznáme.</dd></div>
+  <div><dt>Prozkoumaná pozice</dt><dd>Pozice, ze které solver vyzkoušel všechny tahy (odborně expanze). Měří, kolik práce hledání stálo.</dd></div>
+  <div><dt>Okno</dt><dd>Úsek známého řešení mezi dvěma pozicemi, který se zkouší nahradit kratší cestou se stejným začátkem i koncem.</dd></div>
+  <div><dt>Level</dt><dd>Jedna místnost hry s vlastní hádankou.</dd></div>
+</dl></div></div></section>
+
+<section id="astar" class="band"><div class="wrap">
+ <p class="kicker">Primární solver</p>
+ <h2>A*: dokazuje, ale jen tam, kam dohlédne jeho odhad</h2>
+ <div class="two">
+  <div>
+   <h3>Jak funguje</h3>
+   <p>A* prohledává pozice po dopadu všech předmětů, jeden tah = jeden krok hledání. Výsledek je <b>dokázaně nejkratší</b> ze dvou důvodů: odhad zbývajících tahů nikdy nepřecení a cíl se uzná, až když na něj přijde řada – v tu chvíli už bylo prozkoumáno všechno, co by mohlo být kratší.</p>
+   <ul>
+    <li><b>Odhad zbývajících tahů</b>: kolik tahů by každá ryba potřebovala k okraji, kdyby v místnosti zůstaly jen pevné zdi (včetně tahů na otočení). Tahy obou ryb se sčítají.</li>
+    <li><b>Zaseknuté předměty</b>: solver opakovaně přidává předměty, které by se ještě mohly pohnout, dokud se nic nemění. Co zbude, je navždy zeď. Když pak ryba nemá cestu ven, pozice se zahodí; jinak se nové zdi započtou do odhadu. Na <code>wc</code> to zrychlilo běh 2,66× – bez této kontroly bylo 61 % uložených pozic už neřešitelných.</li>
+    <li><b>Stejné předměty</b>: 88 drahokamů v <code>gems</code> je k nerozeznání, takže pozice lišící se jen jejich prohozením se počítají jednou. Důkaz optima teď potřebuje 0,49 mil. místo 2,93 mil. prozkoumaných pozic.</li>
+    <li><b>Přeskakování návratů</b>: otočení zpět a krok zpět po tahu, který pohnul jen rybou, se ani nezkouší (o 1–6 % méně práce).</li>
+    <li><b>Výkon</b>: zkratka pro tahy, které hýbou jen rybou (1,5–2,1×), práce na více vláknech se stejným výsledkem jako na jednom (~3× na 12 vláknech, spolu se zkratkou ~6×), zhuštěný zápis pozice: 34–52 bajtů na pozici.</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Co vyřešil: 16 levelů dokázaně optimálně</h3>
+   <div class="scroll"><table>
+    <thead><tr><th>level</th><th class="n">tahů</th><th class="n">prozkoumáno pozic</th><th class="n">paměť</th><th class="n">čas</th></tr></thead>
+    <tbody>
+     <tr><td>cannons</td><td class="n">39</td><td class="n">0,15 mil.</td><td class="n">11 MB</td><td class="n">0,5 s</td></tr>
+     <tr><td>noground</td><td class="n">44</td><td class="n">0,09 mil.</td><td class="n">3 MB</td><td class="n">0,4 s</td></tr>
+     <tr><td>start</td><td class="n">54</td><td class="n">0,21 mil.</td><td class="n">9 MB</td><td class="n">0,4 s</td></tr>
+     <tr><td>gems (109 předmětů)</td><td class="n">59</td><td class="n">0,47 mil.</td><td class="n">116 MB</td><td class="n">6,5 s</td></tr>
+     <tr><td>snowman</td><td class="n">66</td><td class="n">26 mil.</td><td class="n">769 MB</td><td class="n">23,6 s</td></tr>
+     <tr><td>bathyscaph</td><td class="n">82</td><td class="n">23 mil.</td><td class="n">1,4 GB</td><td class="n">29,2 s</td></tr>
+     <tr><td>submarine</td><td class="n">83</td><td class="n">0,10 mil.</td><td class="n">3 MB</td><td class="n">0,3 s</td></tr>
+     <tr><td>wreck</td><td class="n">91</td><td class="n">0,68 mil.</td><td class="n">23 MB</td><td class="n">0,7 s</td></tr>
+     <tr><td><b>duckie</b> (rekord byl 98)</td><td class="n good">96</td><td class="n">41 mil.</td><td class="n">1,7 GB</td><td class="n">53,4 s</td></tr>
+     <tr><td>wc</td><td class="n">100</td><td class="n">0,08 mil.</td><td class="n">2 MB</td><td class="n">0,2 s</td></tr>
+     <tr><td>society</td><td class="n">110</td><td class="n">420 mil.</td><td class="n">16,3 GB</td><td class="n">11,2 min</td></tr>
+     <tr><td>library</td><td class="n">111</td><td class="n">4,5 mil.</td><td class="n">175 MB</td><td class="n">4,5 s</td></tr>
+     <tr><td><b>viking1</b> (nově)</td><td class="n">119</td><td class="n">349 mil.</td><td class="n">13,2 GB</td><td class="n">7,2 min</td></tr>
+     <tr><td>stairs</td><td class="n">163</td><td class="n">19 mil.</td><td class="n">596 MB</td><td class="n">16,0 s</td></tr>
+     <tr><td>cabin1</td><td class="n">168</td><td class="n">70 mil.</td><td class="n">2,6 GB</td><td class="n">70,6 s</td></tr>
+     <tr><td><b>rotate</b> (nově)</td><td class="n">213</td><td class="n">375 mil.</td><td class="n">12,2 GB</td><td class="n">7,7 min</td></tr>
+    </tbody></table></div>
+   <p class="note">Kontrolní běh z 9. 12. 2026 na notebooku (12 jader, 32 GB); rotate a viking1 přibyly právě v něm. Všech 15 dalších výsledků se shoduje s rekordem síně slávy – což zároveň dokazuje, že ty lidské rekordy jsou optimální. Navíc: bonusová část levelu windoze, vyříznutá jako samostatná místnost, má dokázané optimum 164.</p>
+  </div>
+ </div>
+
+ <h3 id="graf">Kam až A* došel: dokázaná dolní mez jako podíl nejkratšího známého řešení</h3>
+ <p>Když A* nedoběhne, zůstane mu aspoň dokázaná dolní mez: „kratší řešení než <i>f</i> tahů neexistuje“. 100 % znamená vyřešeno a dokázáno. Všechny levely běžely v kontrolním běhu 9. 12. stejně: dokud nedošla paměť notebooku (u hanoi zůstává o něco vyšší mez ze staršího běhu).</p>
+ <div class="chart-head">
+  <span class="key"><i style="background:var(--s1)"></i>dokázáno optimální</span>
+  <span class="key"><i style="background:var(--s2)"></i>otevřené – dolní mez</span>
+  <span class="seg" id="bound-seg" role="group" aria-label="Řazení"><button data-order="bound" aria-pressed="true">podle meze</button><button data-order="game" aria-pressed="false">podle pořadí ve hře</button></span>
+ </div>
+ <div class="bars" id="bars" aria-label="Dolní mez jako procento nejkratšího známého řešení, jeden řádek na level"></div>
+ <div class="tip" id="tip" role="status"></div>
+ <details><summary>Tabulka hodnot</summary><div class="scroll"><table>
+  <thead><tr><th>level</th><th>větev</th><th class="n">nejkratší známé</th><th class="n">dolní mez</th><th class="n">podíl</th><th>stav</th></tr></thead>
+  <tbody id="bound-table"></tbody></table></div></details>
+
+ <h3 id="odhad">Co by stálo dořešení: odhad paměti pro každý otevřený level</h3>
+ <p class="col">Kontrolní běh 9. 12. pustil A* na všech 79 levelů jeden po druhém, dokud nedošla paměť (nový přepínač <code>--memory max</code>). Solver si přitom zaznamenává, kolikrát víc pozic stojí každý další tah dolní meze – u otevřených levelů ×1,02 až ×1,62. Z toho jde odhadnout, kolik paměti a času by stálo dojít až k nejkratšímu známému řešení. Je to hrubá extrapolace (předpokládá, že růst zůstane stejný), a čas je spíš spodní odhad.</p>
+ <div class="chart-head"><span class="key"><i style="background:var(--s2)"></i>odhad potřebné paměti (logaritmická osa)</span><span class="key"><i class="refkey"></i>náš notebook (32 GB) a 1 TB</span></div>
+ <div class="est-axis" aria-hidden="true"><span></span><span class="ax"><span style="left:0;transform:none">1 GB</span><span style="left:25%">32 GB</span><span style="left:50%">1 TB</span><span style="left:75%">32 TB</span><span style="left:100%;transform:translateX(-100%)">1 PB</span></span><span></span></div>
+ <div class="bars est" id="est" aria-label="Odhad paměti potřebné k dořešení, jeden řádek na otevřený level"></div>
+ <div class="tip" id="est-tip" role="status"></div>
+ <details><summary>Tabulka odhadů</summary><div class="scroll"><table>
+  <thead><tr><th>level</th><th class="n">dolní mez</th><th class="n">nejkratší známé</th><th class="n">růst na tah</th><th class="n">paměť</th><th class="n">čas</th></tr></thead>
+  <tbody id="est-table"></tbody></table></div></details>
+ <p class="col">V dosahu většího stroje jsou čtyři levely, kterým by stačilo do 128 GB a do hodiny: music (~24 GB, ~11 min), ufo (~38 GB), steel (~45 GB) a computer (~74 GB). Music by se vešel i do 32 GB, jenže notebooku zbývalo pro solver jen ~15–17 GB. Do 1 TB se vejdou ještě labyrinth, elevator1, elk a hanoi. U 47 z 63 otevřených levelů vychází odhad přes petabajt – tam nepomůže žádný hardware, jen lepší odhad zbývajících tahů.</p>
+
+ <div class="two" style="margin-top:28px">
+  <div>
+   <h3>Kde končí a co ho limituje</h3>
+   <p><b>Odhad, ne výkon.</b> Odhad „vzdálenost ryb k okraji v prázdné místnosti“ nevidí předměty, které je potřeba přerovnat. Na startu <code>map</code> odhaduje 8 tahů z 2127, <code>city</code> 69 ze 485. Tvar odhadu přitom sedí (stoupá a klesá s tím, kolik tahů opravdu zbývá: korelace 0,63–0,98), jen je řádově malý – A* pak zkouší skoro všechno naslepo.</p>
+   <p><b>Paměť dojde dřív než čas.</b> V kontrolním běhu skončily všechny nevyřešené levely na paměti, po 3–27 minutách, se 110–640 mil. uložených pozic (27–134 bajtů na pozici). Notebook má 32 GB, pro solver z toho zbývalo ~15–17 GB.</p>
+   <p><b>Exponenciála.</b> Každý tah dolní meze navíc stojí u otevřených levelů ×1,02 až ×1,62 víc pozic. <code>corals</code> (28×25, 5 předmětů) se zastavil po 594 mil. uložených pozic na dolní mezi 138 z 242; při ×1,15 na tah by dořešení chtělo řádově desítky petabajtů.</p>
+  </div>
+  <div class="card">
+   <h3>Dvě pomocné varianty</h3>
+   <p><b><code>--work K</code></b> – „mýtné“ (příplatek) za každé pole s předmětem na cestě ven. Odhad pak smí přecenit, takže nic nedokazuje, ale u většiny měřených levelů vystoupá na ~95–110 % skutečnosti (na map jen na 11 %) a dosáhne na levely, kam A* nedohlédne (<code>duckie</code>, <code>cabin1</code> na skutečné místnosti), ale bez důkazu optima. Když se splete, nic ho nevrátí zpět.</p>
+   <p><b>Zjednodušené levely</b> v editoru <code>ffedit</code> (zmrazit předmět do zdi). Řešení se pak musí přehrát na originálu: zmrazený sloup ve <code>start</code> dal „řešení“ o 34 tazích, které ve skutečné hře neplatí.</p>
+  </div>
+ </div>
+</div></section>
+
+<section id="okna" class="band"><div class="wrap">
+ <p class="kicker">Druhý solver</p>
+ <h2>Window optimizer: zkracuje známá řešení po kouscích (oknech)</h2>
+ <div class="two">
+  <div>
+   <h3>Jak funguje</h3>
+   <p>Vezme existující řešení a pro každé „okno“ – úsek mezi pozicí po tahu <i>i</i> a po tahu <i>j</i> – spustí A* s pevným začátkem <b>i pevnou cílovou pozicí</b>. Najde-li cestu kratší než <i>j − i</i> tahů, vloží ji místo původního úseku a opakuje to, dokud se něco zlepšuje. Známý cíl dovoluje mnohem přesnější odhad: kolik kroků má každá ryba ke svému cílovému místu kolem zdí a jak daleko je nejvzdálenější předmět.</p>
+   <ul>
+    <li><b>Kola na více vláknech</b> se stejným jádrem jako hlavní A*; okna, o nichž už víme, že zkratku neobsahují, se znovu neprohledávají (průběh se ukládá a dá se na něj navázat).</li>
+    <li><b><code>--grow</code></b> zvětšuje okno, <b><code>--grow-per-start</code></b> nechá ostatní okna růst dál, i když jedno narazí na limit – jen tato volba zkrátila barrel o 16 tahů.</li>
+    <li><b><code>--deep</code></b> (hluboká okna) zkouší obří okna jen kolem míst, kde se naše řešení liší od původního; okno 43 tahů na <code>map</code> našlo zkratku tam, kam běžné běhy nedosáhly.</li>
+    <li><b><code>smooth</code></b> přeskládá výsledek, aby se četl jako lidský (<code>DdDdDd</code> → <code>DDDddd</code>), beze změny délky.</li>
+   </ul>
+  </div>
+  <figure class="shot"><img src="img/map.webp" alt="Level map: kajuta s mapou a mnoha předměty" width="720" height="495"><figcaption><b>map</b>: 2127 → 1999 tahů za zhruba 10 hodin běhu oken. Rekord Gabora Brauna má 1541 – jde zřejmě úplně jinou cestou, kterou okno najít nemůže.</figcaption></figure>
+ </div>
+
+ <h3>Která řešení se podařilo zlepšit</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>level</th><th class="n">původní (archiv)</th><th class="n">naše</th><th class="n">rozdíl</th><th class="n">rekord síně slávy (původní)</th><th>stav</th></tr></thead>
+  <tbody>
+   <tr><td>map</td><td class="n">2127</td><td class="n">1999</td><td class="n">−128</td><td class="n">1541</td><td class="bad">rekord zatím ne</td></tr>
+   <tr><td>barrel</td><td class="n">1237</td><td class="n">1195</td><td class="n">−42</td><td class="n">1229</td><td class="good">nový rekord −34</td></tr>
+   <tr><td>hole</td><td class="n">465</td><td class="n">439</td><td class="n">−26</td><td class="n">459</td><td class="good">nový rekord −20</td></tr>
+   <tr><td>propulsion</td><td class="n">1964</td><td class="n">1940</td><td class="n">−24</td><td class="n">1964</td><td class="good">nový rekord −24</td></tr>
+   <tr><td>linux</td><td class="n">656</td><td class="n">650</td><td class="n">−6</td><td class="n">596</td><td class="bad">rekord zatím ne</td></tr>
+   <tr><td>redhat</td><td class="n">287</td><td class="n">283</td><td class="n">−4</td><td class="n">287</td><td class="good">nový rekord −4</td></tr>
+   <tr><td>duckie (A*)</td><td class="n">98</td><td class="n">96</td><td class="n">−2</td><td class="n">98</td><td class="good">nový rekord, dokázané optimum</td></tr>
+   <tr><td>key</td><td class="n">524</td><td class="n">522</td><td class="n">−2</td><td class="n">524</td><td class="good">nový rekord −2</td></tr>
+   <tr><td>corridor</td><td class="n">523</td><td class="n">521</td><td class="n">−2</td><td class="n">523</td><td class="good">nový rekord −2</td></tr>
+   <tr><td>turtle</td><td class="n">620</td><td class="n">618</td><td class="n">−2</td><td class="n">620</td><td class="good">nový rekord −2</td></tr>
+   <tr><td>atlantis</td><td class="n">572</td><td class="n">570</td><td class="n">−2</td><td class="n">531</td><td class="bad">rekord zatím ne</td></tr>
+   <tr><td>floppy</td><td class="n">946</td><td class="n">944</td><td class="n">−2</td><td class="n">890</td><td class="bad">rekord zatím ne</td></tr>
+   <tr><td>grail</td><td class="n">1691</td><td class="n">1689</td><td class="n">−2</td><td class="n">1681</td><td class="bad">rekord zatím ne</td></tr>
+  </tbody></table></div>
+ <p class="note">Všechna řešení jsou ověřená přehráním v solveru i ve fyzice webové verze a nahradila původní řešení z archivu v <code>legacy/solution/</code> (ta zůstávají v <code>old/</code>).</p>
+
+ <div class="two" style="margin-top:20px">
+  <div>
+   <h3>Kde je bezradný</h3>
+   <p><b>Vložená zkratka musí mít stejný začátek i konec jako původní úsek.</b> Zkratku tedy najde jen mezi dvěma stavy, kterými naše řešení už prochází. Když nejlepší řešení vede jinudy, nepomůže žádná velikost okna:</p>
+   <ul>
+    <li><code>duckie</code>: dokázané optimum 96 a původních 98 sdílejí jen start a první 4 tahy. Okna 8–40 nenašla nic.</li>
+    <li><code>corals</code>: okna až do 148 tahů, nic. Rekord 242 je o 10 kratší.</li>
+    <li><code>hanoi</code> (okno 112, chybí 30), <code>city</code> (60, chybí 4), <code>nowall</code>, <code>pavement</code>, <code>atlantis</code>, <code>floppy</code>, <code>linux</code>, <code>grail</code> – okna této velikosti cestu k rekordu nenašla, rozdíl je zřejmě jinde.</li>
+   </ul>
+   <p><b>Cena roste exponenciálně s oknem.</b> Na barrelu ~4× na každé +4 tahy, na pavement ~1,36× na tah; okno 100 tahů by stálo řádově 10<sup>12</sup> uzlů. Hluboká okna na barrelu a propulsion narazila na paměťový limit ~6,5 GB ve chvíli, kdy měla dokázáno 61 ze 65 tahů (a podobně 71/77, 82/90, 97/103) – kousek od cíle.</p>
+  </div>
+  <div class="card">
+   <h3>Co fungovalo a co ne</h3>
+   <p class="verdict v-yes">Funguje</p>
+   <p>Více vláken a paměť prázdných oken (hole 35 s → 3,3 s), přesnější odhad kolem zdí (polovina prozkoumaných pozic), nezávislý růst oken, hluboká okna kolem rozdílů, ukládání průběhu a <code>--resume</code>, časový limit počítaný v čase procesoru (přežije uspání notebooku).</p>
+   <p class="verdict v-part">Napůl</p>
+   <p>„Žebřík“ – jedna tabulka pozic pro rostoucí okno: o 17–47 % rychlejší, ale až 1,9× víc paměti, takže při stejném limitu nedojde dál.</p>
+   <p class="verdict v-no">Nefunguje</p>
+   <p>Hledat globálně jinou trasu. Heuristika okna vidí jen ryby a nejvzdálenější předmět; okno, kde se liší jen předměty, ořezává jen limit délky.</p>
+  </div>
+ </div>
+</div></section>
+
+<section id="slepe" class="band"><div class="wrap">
+ <p class="kicker">Slepé cesty</p>
+ <h2>Co jsme zkusili, změřili a odložili</h2>
+ <p class="col">Každá změna hledání byla postavena, porovnána s nezávislým prohledáním všech pozic na malých testovacích levelech a změřena. Většina zůstala v kódu za přepínačem, protože je korektní – jen se nevyplatí. Ponaučení se ale ukázala cennější než samotné výsledky.</p>
+ <div class="cards">
+  <div class="card"><p class="verdict v-no">Slepá cesta</p><h3>Makrotahy</h3><p>Jeden krok hledání = „doplav někam a udělej jednu věc“. Korektní, ale pomalejší na všem: A* si pamatuje už viděné pozice, takže šetřit se dá jen na počtu pozic, ne cest – a ryba stejně musí někde stát. V Sokobanu funguje proto, že chůze je zdarma. Jako „hledač“ přesto vyřešil <code>gems</code>, který A* tehdy nezvládl.</p></div>
+  <div class="card"><p class="verdict v-part">Koncepční problém</p><h3>Hledání přes tahy předmětů</h3><p>Ukládat pozici jen tehdy, když se pohne předmět: 5–11 tisíc pozic místo 65–200 tisíc. Ale chybějí hrany: kam má jít ta druhá ryba? V optimu míří k vlastní příští práci, často 4.–69. nejlevnější pole, ne „uhnout o kousek“. <code>wc</code> pořád nevyřeší.</p></div>
+  <div class="card"><p class="verdict v-part">Koncepční problém</p><h3>Layout solver</h3><p>Nečinná ryba nemá polohu, jen „pole cen“, které zaplatí, až zase jedná. Vyřešil <code>wc</code> (104 proti optimu 100), <code>cannons</code> 39. Ale nečinná ryba se většinou musí „přišpendlit“ – nosí náklad, stojí v cestě – a výhoda mizí. <code>broom</code> se nepohnul.</p></div>
+  <div class="card"><p class="verdict v-no">Slepá cesta</p><h3>Vynechávání zbytečných pořadí tahů</h3><p>62–80 % vygenerovaných pozic už solver zná jinou cestou – často jen proto, že ryby táhly v jiném pořadí. Zakázat zbytečná pořadí (partial order) ale ušetří cesty, ne pozice (1,02×). Silnější varianta (sleep sets) musí některé pozice prozkoumat znovu: o 15–33 % víc práce, pomalejší.</p></div>
+  <div class="card"><p class="verdict v-no">Slepá cesta</p><h3>Inkrementální gravitace</h3><p>Výpočet pádu vypadal, že poroste s druhou mocninou počtu předmětů. Měření: ve většině místností stačí přesně 2 průchody. Chytřejší verze se seznamem čekajících předmětů pomohla jen <code>gems</code> (1,24×), jinde zpomalila o 12–25 %. Vráceno.</p></div>
+  <div class="card"><p class="verdict v-no">Slepá cesta</p><h3>Vážený A*</h3><p>Nafouknutý odhad (váha větší než 1) byl nejdřív rozbitý: fronta řazená po přihrádkách se neuměla vrátit k nižší hodnotě. Po opravě nevyřešil nic nového: když je odhad 1 % pravdy, vynásobení nic nepřeřadí.</p></div>
+  <div class="card"><p class="verdict v-yes">Nakonec ano</p><h3>Zaseknuté předměty</h3><p>První verze: 0–7,5 % pozic méně za 6–22 % času navíc, čistá ztráta. Po zavedení mezipaměti podle rozmístění předmětů, více vláken a „zkušební doby“ (když nic neušetří, sama se vypne) je zapnutá všude a <code>wc</code> zrychlila 2,66×. Odhalila dvě chyby v analýze, které vypadaly jen jako „solver je pomalý“.</p></div>
+  <div class="card"><p class="verdict v-no">Nedosažitelné</p><h3>Úplné zjednodušení levelu</h3><p>„Může se tento předmět někdy pohnout?“ je stejně těžké jako level vyřešit. Zbyl jen opatrný odhad, který radši zmrazí méně (nikdy ne to, co se hýbe) – a tři verze za sebou byly chybné, než je chytil test proti 32 031 tahům skutečných řešení.</p></div>
+  <div class="card"><p class="verdict v-part">Poučné</p><h3>corals ručně</h3><p>Celý level rozebrán jako hráč a dílčí tvrzení dokázána malými hledáními. Tahy 108–252 i fáze zvedání jsou dokázaně optimální, kratší plán se nenašel. Rekord 242 možná pochází ze starší verze pravidel. Z toho vzešel nápad hledat od konce řešení a k mezicílům (milníkům).</p></div>
+  <div class="card"><p class="verdict v-part">Exaktní, ale pomalé</p><h3>Transformer s psanými vahami</h3><p>Pravidla hry jako neuronová síť typu transformer, jejíž váhy jsme vygenerovali z pravidel, ne natrénovali: 31 549 tahů z 80 řešení (všech kromě skriptovaného windoze) bez jediné chyby, vzdálenosti k východu 164/164. Řeší mikrolevely, ale je ~10<sup>4</sup>× pomalejší než C# – na skutečné levely nestačí.</p></div>
+  <div class="card"><p class="verdict v-no">Neplatí</p><h3>briefcase a windoze</h3><p>Na <code>briefcase</code> solver našel 219 tahů pod rekordem 225 – jenže level řídí skript tutoriálu, takže hráč tou cestou jít nemůže. Skriptované levely se do dávek nepouští; windoze se řeší po částech.</p></div>
+  <div class="card"><p class="verdict v-no">Slepá cesta</p><h3>Mikrooptimalizace a zrádné měření</h3><p>Chytřejší zápis bitů bez podmínek byl pomalejší (120 → 134 ns). Dvakrát nás málem oklamalo měření: jednou 2–3× „zpomalení“, za které mohl zatížený stroj, podruhé až 2× „zrychlení“, za které mohlo pořadí běhů a úklid paměti. Od té doby: čas procesoru, střídavé měření obou verzí, pevný počet prozkoumaných pozic.</p></div>
+ </div>
+</div></section>
+
+<section id="galerie" class="band"><div class="wrap">
+ <p class="kicker">Co jde a co ne</p>
+ <h2>Velikost místnosti neříká nic, rozhoduje přerovnávání</h2>
+ <p class="col">Obrázky jsou výchozí pozice po prvním dopadu předmětů, vykreslené herní grafikou přímo z dat levelů.</p>
+ <div class="gallery">
+  <figure><img src="img/start.webp" alt="Level start" loading="lazy" width="435" height="405"><figcaption><span class="tag t-ok">dokázáno · 54</span><br><b>start</b> – ryby hlavně plavou ven, odhad je skoro přesný. 1 s.</figcaption></figure>
+  <figure><img src="img/gems.webp" alt="Level gems s desítkami drahokamů" loading="lazy" width="435" height="270"><figcaption><span class="tag t-ok">dokázáno · 59</span><br><b>gems</b> – 109 předmětů, ale 88 identických drahokamů se sloučí do jedné třídy.</figcaption></figure>
+  <figure><img src="img/cabin1.webp" alt="Level cabin1" loading="lazy" width="360" height="330"><figcaption><span class="tag t-ok">dokázáno · 168</span><br><b>cabin1</b> – dvě cesty ven, kratší zatarasená. 70 mil. pozic, 71 s.</figcaption></figure>
+  <figure><img src="img/duckie.webp" alt="Level duckie s gumovou kachnou" loading="lazy" width="405" height="315"><figcaption><span class="tag t-ok">dokázáno · 96</span><br><b>duckie</b> – A* našel o 2 tahy kratší řešení, než měli lidé za 20 let.</figcaption></figure>
+  <figure><img src="img/hole.webp" alt="Level hole" loading="lazy" width="750" height="600"><figcaption><span class="tag t-win">zkráceno · 465 → 439</span><br><b>hole</b> – hlavně deset drobných zkratek po 2–4 tazích kolem tahů 113–232, celkem dvanáct.</figcaption></figure>
+  <figure><img src="img/propulsion.webp" alt="Level propulsion" loading="lazy" width="615" height="570"><figcaption><span class="tag t-win">zkráceno · 1964 → 1940</span><br><b>propulsion</b> – druhé nejdelší řešení ve hře; dolní mez A* je jen 76.</figcaption></figure>
+  <figure><img src="img/hanoi.webp" alt="Level hanoi" loading="lazy" width="855" height="315"><figcaption><span class="tag t-no">mimo dosah · 432 / rekord 402</span><br><b>hanoi</b> – okna až do 112 tahů nic nenašla; chybějících 30 tahů je zřejmě jinde.</figcaption></figure>
+  <figure><img src="img/experiments.webp" alt="Level experiments s mnoha předměty" loading="lazy" width="720" height="525"><figcaption><span class="tag t-no">mimo dosah · 706</span><br><b>experiments</b> – 76 předmětů, 134 bajtů na pozici: paměť došla už po 109 mil. pozic, na mezi 87.</figcaption></figure>
+  <figure><img src="img/corals.webp" alt="Level corals" loading="lazy" width="420" height="375"><figcaption><span class="tag t-no">mimo dosah · 252 / rekord 242</span><br><b>corals</b> – 5 předmětů, ale těžká trubka se musí zvednout „heverem“ ze dvou předmětů a podepřít. 171 ze 252 tahů je práce s předměty, kterou odhad nevidí.</figcaption></figure>
+ </div>
+</div></section>
+
+<section id="budoucnost" class="band"><div class="wrap">
+ <p class="kicker">Co dál</p>
+ <h2>Kde jsou páky: heuristika, paměť, a teprve pak jazyk</h2>
+ <div class="cards">
+  <div class="card"><h3>Přechod na Rust?</h3><p>Spíš ne jako hlavní krok. Nejčastěji běžící kód v C# už skoro nealokuje paměť a používá nízkoúrovňové triky (<code>Unsafe</code>, zhuštěné klíče). Rust by podle našeho odhadu přinesl zrychlení 1–2× a o něco hustší paměť. Protože každý tah hloubky stojí ~1,35× víc, je to nanejvýš +1–2 tahy – a dlouhé běhy stejně končí na paměti, ne na čase. Smysl by mohl dávat přepis jen pravidel hry a úložiště pozic.</p></div>
+  <div class="card"><h3>Větší stroje</h3><p>Vše dosud běželo na notebooku (ARM64 Snapdragon X Elite, 12 jader, 32 GB, firmware občas srazil takt na 41 %). Odhady výše říkají konkrétně, co by přinesl větší stroj: se 128 GB nejspíš 4 nové dokázané levely, s 1 TB 8. Hlídání paměti už počítá i s Linuxem (zatím nevyzkoušené na skutečném stroji). Okna jdou skoro dokonale paralelně a brzdí je paměť na jedno okno: podle hrubého odhadu by stroj s desítkami až stovkami GB (do ~1 TB) dokončil zablokovaná hluboká okna (chybí jim 4–14 tahů). Pro A* je nejdřív potřeba rozdělit tabulku pozic mezi vlákna (jako v algoritmu HDA*): dnes se výsledky slučují v jednom vlákně a 12 vláken dá jen ~3×.</p></div>
+  <div class="card"><h3>Disk místo RAM</h3><p>Hledání, které drží pozice na disku a duplikáty vyřazuje dávkově (tak vznikly rekordní výpočty pro Rubikovu kostku a hlavolam 15), by mohlo posunout strop ze stovek milionů na řádově desítky miliard pozic na rychlém SSD. Zatím nezkoušeno.</p></div>
+  <div class="card"><h3>Mezery heuristiky</h3><p>Odhad nevidí předměty bez cíle, tedy většinu práce. Kandidáti: <b>předpočítané tabulky</b> pro malé podúlohy – 1 ryba a 1–2 předměty (pattern databases; maximum z tabulek pořád nepřecení), <b>milníky</b>, kterými musí projít každé řešení („trubka C musí vystoupat na y ≤ 12, tedy aspoň 4 zvednutí“), a u oken skutečný odhad pro předměty místo nejvzdálenějšího. Pro režim „najdi cokoli“ by šel i naučený odhad, který smí přecenit.</p></div>
+  <div class="card"><h3>Hledání k milníkům</h3><p>Z ruční analýzy corals: od konce známého řešení se dá optimum dokazovat levně (od tahu 155 stačí 0,36 mil. prozkoumaných pozic, od tahu 108 49 mil.) a hledání k mezicíli typu „trubka C nahoře, y ≤ 9“ rozdělí nemožnou úlohu na zvládnutelné. Prototyp vznikl mimo repozitář; do <code>ffsolve</code> by se hodil jako <code>solve --prefix --goal</code>.</p></div>
+  <div class="card"><h3>Srovnání se Sokobanem</h3><p>Sokoban solvery (Rolling Stone, YASS, Festival, který v roce 2020 jako první vyřešil všech 90 levelů sady XSokoban) stojí na tom, že chůze hráče je zdarma (pozice se liší jen krabicemi), na odhadu z přiřazení krabic k cílům, na tabulkách neřešitelných rozestavení (deadlocků) a na makrech pro tunely – a většinou hledají <i>nějaké</i> řešení, ne nejkratší. U nás chůze stojí tahy, předměty nemají cíle a přidává se gravitace a smrt. Přenést se dá rozpoznávání zablokování (máme) a předpočítané tabulky pro podúlohy (nemáme).</p></div>
+  <div class="card"><h3>Rozhraní pro AI agenty: cesta, nebo ještě ne?</h3><p><code>ffgame</code> dává jazykovému modelu textovou mapu, makra jako „doplav k“ a „posuň“ a v plné verzi i A* na dílčí cíle. Výsledky: všech 11 odehraných výukových scénářů z 12 optimálně (dvanáctý se kvůli limitu účtu nehrál), <code>cabin1</code> na optimum 168 (6,5–8,5 min), <code>society</code> vyřešena, ale 354 tahů proti 110, <code>corals</code> a <code>cabin2</code> po hodinách bez řešení. Verdikt: na rekordy zatím ne. Slibná je dělba práce – model plánuje milníky, přesné hledání je vyplňuje.</p></div>
+  <div class="card"><h3>Kde je nejvíc k zisku</h3><p>Rekordy, na které zatím nemáme: <code>map</code> (1999 / 1541), <code>linux</code> (650 / 596), <code>floppy</code> (944 / 890), <code>atlantis</code> (570 / 531), <code>hanoi</code> (432 / 402). Okna u nich cestu k rekordu nenašla, takže zřejmě potřebují úplně jinou trasu – tedy lepší hledání od začátku, ne větší okna.</p></div>
+ </div>
+</div></section>
+
+<section id="pridejte-se" class="band"><div class="wrap two">
+ <div>
+  <p class="kicker">Přidejte se</p>
+  <h2>Hledáme lidi, kteří mají rádi těžké vyhledávací problémy</h2>
+  <p>Ať už vás láká heuristické hledání, plánování, low-level optimalizace, nebo vás baví hádanky: každý solver má sadu přes 1 500 automatických testů (malé levely ověřené prohledáním všech pozic, náhodně generované místnosti, kontrolní součet fyziky), takže nápad se dá bezpečně zkusit a poctivě změřit. Dobré první úkoly:</p>
+  <ul>
+   <li><code>solve --prefix --goal</code>: hledání od konce a k milníkům jako běžný nástroj,</li>
+   <li>heuristika okna, která počítá s předměty,</li>
+   <li>předpočítaná tabulka (pattern database) pro jednu rybu a dva předměty,</li>
+   <li>úložiště pozic rozdělené mezi vlákna pro paralelní A*,</li>
+   <li>dopočítat zablokovaná hluboká okna na stroji s velkou pamětí,</li>
+   <li>pustit agenty přes <code>ffgame</code> na víc levelů a sepsat, kde selhávají.</li>
+  </ul>
+  <p>Kód je pod GPLv2 v repozitáři <a href="https://github.com/martinsuchan/ffwg">ffwg</a> (strom <code>solver/</code>, deník v <code>solver/docs/</code>).</p>
+ </div>
+ <div>
+  <h3>Za pět minut na startu</h3>
+<pre><code>scripts\build-solver.ps1                # build + testy (vyžaduje .NET 11 SDK)
+cd solver
+dotnet run --project src\FishFillets.Cli -c Release -- solve start --no-record
+dotnet run --project src\FishFillets.Cli -c Release -- solve stairs --view --nodes 60000000 --no-record
+dotnet run --project src\FishFillets.Cli -c Release -- improve hole --window 16 --grow 4 --no-record --no-window-record
+dotnet run --project src\FishFillets.Cli -c Release -- results --unsolved
+dotnet run --project src\FishFillets.Harness -c Release -- new wc --track macro   # ffgame: zahrajte si</code></pre>
+  <p class="note"><code>--view</code> otevře okno, kde je vidět, co hledání právě zkoumá.</p>
+ </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="wrap">
+ <p>Fish Fillets – Next Generation: Ivo Danihelka a přispěvatelé, podle hry ALTAR Interactive (1998), GPLv2. Grafika levelů je z herních dat (autoři v <code>legacy/AUTHORS</code>). Čísla pocházejí z <code>solver/docs/results.csv</code>, <code>window-results.csv</code> a deníku <code>solver/docs/001–042</code>. Původní referenční řešení: <a href="https://muppetlabs.com/~breadbox/fillets/">Fish Fillets Solution Archive</a> (Brian Raiter). Původní rekordy síně slávy jsou z <code>worldfame.lua</code> před doplněním našich výsledků (commit a475542).</p>
+ <p><a href="en.html" hreflang="en">Read this in English</a></p>
+</div></footer>
+
+<script>window.T={known:"nejkratší známé",bound:"dolní mez",proven:"dokázáno optimální",open:"otevřené",items:"předmětů",loc:"cs-CZ",days:"dní",years:"let",run:"běh",mstates:"mil. pozic",growth:"růst",perMove:"na tah",need:"odhad dořešení"};</script>
+<script src="data.js"></script>
+<script src="report.js"></script>
+</body>
+</html>

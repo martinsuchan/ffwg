@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- `ffgame`: a text harness that lets an AI agent (Claude Code, Codex, Gemini CLI...)
+       play Fish Fillets through shell commands - the "CLI as the game" pattern of
+       BabaIsBench / Baba Is Eval. Built on the verified solver engine, so whatever an
+       agent plays replays unchanged in the browser port's /sandbox and in
+       `ffsolve verify`. See solver/docs/038. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>ffgame</AssemblyName>
+    <RootNamespace>FishFillets.Harness</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <OptimizationPreference>Speed</OptimizationPreference>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FishFillets.Physics\FishFillets.Physics.csproj" />
+    <ProjectReference Include="..\FishFillets.Search\FishFillets.Search.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>FishFillets.Physics.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

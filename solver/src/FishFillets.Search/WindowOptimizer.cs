@@ -108,6 +108,74 @@ public sealed record WindowReport(
     public bool HitLimit => Outcome is WindowOutcome.NodeLimit or WindowOutcome.MemoryLimit or WindowOutcome.WindowTimeLimit;
 }
 
+/// <summary>
+/// <see cref="WindowOptions.Block"/>: <paramref name="Moves"/> played as one move,
+/// written <paramref name="Token"/> in the window search. It may start only where
+/// the fish <paramref name="Pusher"/> pushes, blocked, against the model
+/// <paramref name="Touched"/> (windoze: the big fish against the bonus window, the
+/// touch its script waits for), and only where all of its moves can be played.
+/// </summary>
+public sealed record AtomicBlock(string Moves, char Token, int Pusher, int Touched)
+{
+    /// <summary>The solution with the block written as the token; it must occur exactly once.</summary>
+    public string Compress(string moves)
+    {
+        int at = moves.IndexOf(Moves, StringComparison.Ordinal);
+        if (at < 0 || moves.IndexOf(Moves, at + 1, StringComparison.Ordinal) >= 0)
+        {
+            throw new InvalidOperationException("the atomic block must occur exactly once in the solution");
+        }
+
+        return string.Concat(moves.AsSpan(0, at), Token.ToString(), moves.AsSpan(at + Moves.Length));
+    }
+
+    /// <summary>The token written out again.</summary>
+    public string Expand(string moves) => moves.Replace(Token.ToString(), Moves, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Plays the block if it can start here: some push of <see cref="Pusher"/> is
+    /// blocked and leaves it and <see cref="Touched"/> touched (code.lua's
+    /// <c>getTouchDir() ~= dir_no</c> on both), then every move of the block is
+    /// legal. <paramref name="restore"/> puts the room back as it was (a push that
+    /// is not blocked moves something). On false the room may be anywhere.
+    /// </summary>
+    internal bool TryPlay(Room room, UnitDef pusher, System.Action restore)
+    {
+        bool touched = false;
+        foreach (char symbol in (ReadOnlySpan<char>)[pusher.Up, pusher.Down, pusher.Left, pusher.Right])
+        {
+            room.ClearTouches();
+            if (room.ApplyMove(symbol))
+            {
+                restore(); // it moved (or turned): not a blocked push
+                continue;
+            }
+
+            // A blocked move changes nothing but the touch marks it leaves.
+            if (room.State(Pusher).TouchDir != Dir.No && room.State(Touched).TouchDir != Dir.No)
+            {
+                touched = true;
+                break;
+            }
+        }
+
+        if (!touched)
+        {
+            return false;
+        }
+
+        foreach (char symbol in Moves)
+        {
+            if (!room.ApplyMove(symbol))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
 /// <summary>How <see cref="WindowOptimizer.Optimize(string, WindowOptions)"/> searches.</summary>
 public sealed record WindowOptions
 {
@@ -163,6 +231,42 @@ public sealed record WindowOptions
 
     /// <summary>Skip moves that undo a fast move, as the main solver does (docs/028, window rules in <see cref="WindowOptimizer"/>).</summary>
     public bool SkipReversals { get; init; } = true;
+
+    /// <summary>
+    /// The only move symbols a window may use; null = all of the level's. Windows
+    /// whose own moves use any other symbol are skipped, so every window lies in a
+    /// stretch where only these fish move, and its search moves only them. For
+    /// windoze, where the level script lets only one couple move at a time:
+    /// <c>udlrUDLR</c> searches the normal fish's parts and leaves the bonus
+    /// window's part (and every window across a hand-over) alone (solver/docs/034).
+    /// </summary>
+    public string? Symbols { get; init; }
+
+    /// <summary>
+    /// A stretch of the solution kept whole: the window search treats it as one
+    /// move (<see cref="AtomicBlock.Token"/>), so a window may start before it and
+    /// end after it, and the block lands wherever in that window it can start. Its
+    /// own symbols are never used one by one. For windoze: the extra couple's part,
+    /// which the level script starts when the big fish pushes against the bonus
+    /// window (solver/docs/034).
+    /// </summary>
+    public AtomicBlock? Block { get; init; }
+
+    /// <summary>
+    /// The windows to search, instead of the uniform <see cref="Window"/>/<see cref="Stride"/>
+    /// tiling: called at the start of every pass with the current moves and the
+    /// current trajectory's canonical state keys (one per prefix, so moves + 1 of
+    /// them). Each <c>(Start, End)</c> indexes that trajectory: the window runs from
+    /// the room after <c>Start</c> moves to the room after <c>End</c>, so it is
+    /// <c>End - Start</c> moves long. Invalid windows (outside the solution, or
+    /// shorter than 2) and repeats are skipped; the rest are searched in the order
+    /// given, which should be by <c>Start</c>, since the splice takes non-overlapping
+    /// shortcuts left to right. A pass that spliced re-asks with the new path, so a
+    /// caller that plans around particular spots re-plans them after every splice.
+    /// (<c>improve --deep</c> used this in rounds; it now climbs each site on its own,
+    /// <see cref="WindowOptimizer.OptimizeSites"/>, so that no worker waits for a round.)
+    /// </summary>
+    public Func<string, IReadOnlyList<string>, IReadOnlyList<(int Start, int End)>>? Windows { get; init; }
 
     /// <summary>Called with a line for each round and each shortcut spliced in.</summary>
     public Action<string>? Progress { get; init; }
@@ -227,7 +331,7 @@ public sealed record WindowOptions
 /// or to the end of the path, and only at the end can it come straight after the
 /// step. So that turn is simulated, but kept only if it reaches the target.</para>
 /// </summary>
-public sealed class WindowOptimizer
+public sealed partial class WindowOptimizer
 {
     private readonly Level _level;
     private readonly LevelReduction? _reduction;
@@ -266,6 +370,17 @@ public sealed class WindowOptimizer
         var contexts = new Stack<WindowSearch>();
 
         int original = moves.Length;
+
+        // With an atomic block the whole run works on the solution with the block
+        // written as its token (one move); every solution handed out is written out.
+        AtomicBlock? block = options.Block;
+        if (block is not null)
+        {
+            moves = block.Compress(moves);
+        }
+
+        string Full(string m) => block?.Expand(m) ?? m;
+        int FullLength(string m) => block is not null && m.Contains(block.Token) ? m.Length + block.Moves.Length - 1 : m.Length;
         long totalNodes = 0;
         int improvedWindows = 0;
         int searchedWindows = 0;
@@ -291,14 +406,33 @@ public sealed class WindowOptimizer
             var windows = new List<(int I, int J, string Id)>();
             void AddWindow(int i, int j)
             {
-                string id = path.Keys[i] + "|" + path.Keys[j] + "|" + (j - i).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (shared.WindowSymbols is { } allowed && moves.AsSpan(i, j - i).IndexOfAnyExcept(allowed) >= 0)
+                {
+                    return; // another fish moves in it (WindowOptions.Symbols)
+                }
+
+                // A window over the atomic block counts it as one move: not the same
+                // claim as a plain window of that length, so it is told apart.
+                string id = path.Keys[i] + "|" + path.Keys[j] + "|" + (j - i).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + (block is not null && moves.AsSpan(i, j - i).Contains(block.Token) ? "|atomic" : "");
                 if (!barren.Contains(id) && options.IsKnownBarren?.Invoke(id) != true)
                 {
                     windows.Add((i, j, id));
                 }
             }
 
-            if (moves.Length >= 2)
+            if (moves.Length >= 2 && options.Windows is { } provider)
+            {
+                var listed = new HashSet<(int, int)>();
+                foreach ((int start, int end) in provider(moves, path.Keys))
+                {
+                    if (start >= 0 && end <= moves.Length && end - start >= 2 && listed.Add((start, end)))
+                    {
+                        AddWindow(start, end);
+                    }
+                }
+            }
+            else if (moves.Length >= 2)
             {
                 int last = Math.Max(0, moves.Length - options.Window);
                 for (int i = 0; i <= last; i += options.Stride)
@@ -359,8 +493,8 @@ public sealed class WindowOptimizer
                     {
                         reportedLength = candidate.Length;
                         reported = candidate;
-                        options.Progress?.Invoke($"  found so far this pass: {candidate.Length} moves (saved)");
-                        options.Improved(candidate);
+                        options.Progress?.Invoke($"  found so far this pass: {FullLength(candidate)} moves (saved)");
+                        options.Improved(Full(candidate));
                     }
                 }
             }
@@ -478,7 +612,7 @@ public sealed class WindowOptimizer
                     continue;
                 }
 
-                options.Progress?.Invoke($"  [{i}..{j}] {j - i} -> {shorter.Length} moves ({candidate.Length} total)");
+                options.Progress?.Invoke($"  [{i}..{j}] {j - i} -> {shorter.Length} moves ({FullLength(candidate)} total)");
                 moves = candidate;
                 path = replayed;
                 splicedNow++;
@@ -487,13 +621,13 @@ public sealed class WindowOptimizer
             improvedWindows += splicedNow;
             options.Progress?.Invoke(
                 $"  pass {passes}: {searchedNow:N0} of {windows.Count:N0} new windows searched, {splicedNow} spliced, " +
-                $"{moves.Length} moves, {stopwatch.Elapsed.TotalSeconds:F1} s");
+                $"{FullLength(moves)} moves, {stopwatch.Elapsed.TotalSeconds:F1} s");
 
             if (splicedNow > 0 && (moves.Length < reportedLength || (moves.Length == reportedLength && moves != reported)))
             {
                 reportedLength = moves.Length;
                 reported = moves;
-                options.Improved?.Invoke(moves);
+                options.Improved?.Invoke(Full(moves));
             }
 
             if (timedOut || splicedNow == 0)
@@ -502,7 +636,7 @@ public sealed class WindowOptimizer
             }
         }
 
-        return new OptimizeResult(moves, original, passes, totalNodes, improvedWindows)
+        return new OptimizeResult(Full(moves), original, passes, totalNodes, improvedWindows)
         {
             WindowsSearched = searchedWindows,
             TimedOut = timedOut,
@@ -671,6 +805,41 @@ public sealed class WindowOptimizer
             Symbols = new char[room.MoveSymbolCount];
             room.GetMoveSymbols(Symbols, out int count);
             Symbols = Symbols[..count];
+            Allowed = options.Symbols is { } only ? [.. Symbols.Select(c => only.Contains(c))] : null;
+            WindowSymbols = options.Symbols;
+            FishModels = [.. level.Units.Select(u => u.Model)];
+
+            // The atomic block: its own symbols are never moves on their own; it is
+            // the extra move index Symbols.Length (still inside the move byte).
+            if (options.Block is { } block)
+            {
+                if (count >= MoveSymbol || Symbols.Contains(block.Token))
+                {
+                    throw new ArgumentException($"{level.Name}: the atomic block's token '{block.Token}' must not be a move symbol", nameof(options));
+                }
+
+                Block = block;
+                TokenIndex = count;
+                int pusher = Array.FindIndex(level.Units, u => u.Model == block.Pusher);
+                BlockPusher = pusher >= 0 ? level.Units[pusher]
+                    : throw new ArgumentException($"{level.Name}: model {block.Pusher} is not a fish", nameof(options));
+                Allowed = [.. Symbols.Select((c, i) => (Allowed?[i] ?? true) && !block.Moves.Contains(c))];
+                WindowSymbols = new string([.. Symbols.Where((_, i) => Allowed[i]), block.Token]);
+                IsBlockFish = [.. level.Units.Select(u => block.Moves.IndexOfAny([u.Up, u.Down, u.Left, u.Right]) >= 0)];
+
+                // The items inside the touched model's box at the start (windoze: the
+                // bonus window's contents) - the ones the block moves about.
+                (int bx, int by) = (room.State(block.Touched).X, room.State(block.Touched).Y);
+                Shape boxShape = level.Models[block.Touched].Shape;
+                BlockItemModels = new bool[level.Models.Length];
+                for (int i = 0; i < level.Models.Length; i++)
+                {
+                    (int x, int y) = (room.State(i).X, room.State(i).Y);
+                    Shape shape = level.Models[i].Shape;
+                    BlockItemModels[i] = i != block.Touched && x >= bx && y >= by
+                        && x + shape.W <= bx + boxShape.W && y + shape.H <= by + boxShape.H;
+                }
+            }
 
             // Reversal and the move byte rely on this layout, as in the solver.
             for (int u = 0; u < level.Units.Length; u++)
@@ -683,7 +852,6 @@ public sealed class WindowOptimizer
                 }
             }
 
-            FishModels = [.. level.Units.Select(u => u.Model)];
             Heuristic = options.Heuristic;
 
             // A fish can also leave through an output plug (windoze's spuntik),
@@ -710,6 +878,7 @@ public sealed class WindowOptimizer
             }
 
             ItemShapes = [.. ItemModels.Select(m => level.Models[m].Shape)];
+            IsBlockItem = [.. ItemModels.Select(m => BlockItemModels?[m] ?? false)];
             ItemTwins = [.. Enumerable.Range(0, ItemModels.Length).Select(i => new[] { i })];
             if (options.MergeIdenticalItems)
             {
@@ -759,6 +928,29 @@ public sealed class WindowOptimizer
 
         public char[] Symbols { get; }
 
+        /// <summary>Per entry of <see cref="Symbols"/>: whether a window may use it (<see cref="WindowOptions.Symbols"/>); null = all.</summary>
+        public bool[]? Allowed { get; }
+
+        /// <summary>The symbols a window's own moves may use (the block's token included); null = all.</summary>
+        public string? WindowSymbols { get; }
+
+        /// <summary><see cref="WindowOptions.Block"/>, or null.</summary>
+        public AtomicBlock? Block { get; }
+
+        /// <summary>The block's move index in the search: one past the last symbol.</summary>
+        public int TokenIndex { get; } = -1;
+
+        public UnitDef BlockPusher { get; }
+
+        /// <summary>Per fish: one the block moves (and nothing else may).</summary>
+        public bool[]? IsBlockFish { get; }
+
+        /// <summary>Per model: inside the block's box at the start, so the block may move it.</summary>
+        private bool[]? BlockItemModels { get; }
+
+        /// <summary>Per item (an index into <see cref="ItemModels"/>): one the block may move.</summary>
+        public bool[] IsBlockItem { get; }
+
         public int[] FishModels { get; }
 
         /// <summary>
@@ -803,7 +995,15 @@ public sealed class WindowOptimizer
 
             foreach (char symbol in moves)
             {
-                if (!_room.ApplyMove(symbol))
+                if (shared.Block is { } block && symbol == block.Token)
+                {
+                    RoomSnapshot before = _room.Capture();
+                    if (!block.TryPlay(_room, shared.BlockPusher, () => _room.RestoreFrom(before)))
+                    {
+                        return null;
+                    }
+                }
+                else if (!_room.ApplyMove(symbol))
                 {
                     return null;
                 }
@@ -840,6 +1040,9 @@ public sealed class WindowOptimizer
         private readonly RelaxedDistance?[] _fishToGoal;
         private readonly (int X, int Y, bool IsOut)[] _goalItems;
         private readonly Dictionary<(int Fish, int X, int Y, bool IsLeft), RelaxedDistance> _distanceCache = [];
+
+        /// <summary>The target has the atomic block played: every fish of the block is out.</summary>
+        private bool _goalPastBlock;
 
         public WindowSearch(Shared shared)
         {
@@ -1014,6 +1217,33 @@ public sealed class WindowOptimizer
                 ref readonly ModelState m = ref _room.State(_s.ItemModels[i]);
                 _goalItems[i] = (m.X, m.Y, m.IsOut);
             }
+
+            _goalPastBlock = _s.IsBlockFish is { } blockFish
+                && Enumerable.Range(0, blockFish.Length).All(i => !blockFish[i] || _goalFish[i].IsOut);
+        }
+
+        /// <summary>
+        /// The block is still to come on the way to the target: the target has it
+        /// played and no fish of it has left yet. (One fish out, the other in, is a
+        /// room the block never leaves, and never reached: only the block moves them.)
+        /// </summary>
+        private bool BeforeBlock()
+        {
+            if (!_goalPastBlock)
+            {
+                return false;
+            }
+
+            bool[] blockFish = _s.IsBlockFish!;
+            for (int i = 0; i < blockFish.Length; i++)
+            {
+                if (blockFish[i] && !_room.State(_s.FishModels[i]).IsOut)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>The bound's estimate of the moves from <paramref name="from"/> to <paramref name="to"/>, for tests.</summary>
@@ -1220,9 +1450,15 @@ public sealed class WindowOptimizer
             _room.RestoreMobile(_wide, mobile);
             _room.SaveMobile(_undo, mobile);
 
+            // The atomic block, as one more move, where it is still to come. Before it,
+            // a fish's facing matters for the touch that starts it, so the turn
+            // that is otherwise kept only as the last move is kept as any other.
+            bool beforeBlock = BeforeBlock();
+            int moveCount = beforeBlock ? _s.TokenIndex + 1 : _s.Symbols.Length;
+
             // The reversal rules of the class remarks.
             int skip = -1, goalOnly = -1;
-            if (_s.SkipReversals)
+            if (_s.SkipReversals && (_store.Move(node) & MoveSymbol) != _s.TokenIndex)
             {
                 byte made = _store.Move(node);
                 int opposite = (made & MoveSymbol) ^ 1;
@@ -1230,7 +1466,7 @@ public sealed class WindowOptimizer
                 {
                     skip = opposite; // up/down are indices 0 and 1 of each fish's four
                 }
-                else if ((made & MadeByFishStep) != 0)
+                else if ((made & MadeByFishStep) != 0 && !beforeBlock)
                 {
                     goalOnly = opposite;
                 }
@@ -1239,9 +1475,11 @@ public sealed class WindowOptimizer
             bool restoreNeeded = false;
             bool pruned = false; // a child left out for this target or limit (the ladder re-expands such a node)
             char[] symbols = _s.Symbols;
-            for (int s = 0; s < symbols.Length; s++)
+            bool[]? allowed = _s.Allowed;
+            for (int s = 0; s < moveCount; s++)
             {
-                if (s == skip)
+                bool token = s == _s.TokenIndex;
+                if (s == skip || (!token && allowed is not null && !allowed[s]))
                 {
                     continue;
                 }
@@ -1252,7 +1490,9 @@ public sealed class WindowOptimizer
                 }
 
                 restoreNeeded = true;
-                if (!_room.ApplyMove(symbols[s]))
+                if (token
+                    ? !_s.Block!.TryPlay(_room, _s.BlockPusher, () => _room.RestoreMobile(_undo, mobile))
+                    : !_room.ApplyMove(symbols[s]))
                 {
                     continue;
                 }
@@ -1319,7 +1559,7 @@ public sealed class WindowOptimizer
                 _store.Cost(child) = (ushort)(g + 1);
                 _store.Estimate(child) = (ushort)Math.Min(h, ushort.MaxValue);
                 _store.Move(child) = (byte)(s
-                    | (!_room.LastMoveWasFast ? 0 : _room.LastMoveWasTurn ? MadeByTurn : MadeByFishStep));
+                    | (token || !_room.LastMoveWasFast ? 0 : _room.LastMoveWasTurn ? MadeByTurn : MadeByFishStep));
                 if (!overLimit && !targetOnly)
                 {
                     _queue.Push(child, g + 1 + h);
@@ -1359,21 +1599,31 @@ public sealed class WindowOptimizer
                 return 0;
             }
 
-            int fish = FishBound();
-            if (fish >= Impossible || _s.Heuristic != WindowHeuristic.WallsAndItems)
+            // Before the atomic block: it is one move more, and moves its own fish
+            // and items as far as it likes, so they claim nothing; every other move
+            // still has to be made besides it.
+            bool beforeBlock = BeforeBlock();
+            int fish = FishBound(beforeBlock);
+            if (fish >= Impossible)
             {
                 return fish;
             }
 
-            return Math.Max(fish, ItemBound());
+            int h = _s.Heuristic != WindowHeuristic.WallsAndItems ? fish : Math.Max(fish, ItemBound(beforeBlock));
+            return beforeBlock ? h + 1 : h;
         }
 
         /// <summary>The item furthest from any target it may take: |dx| + the rise, each a pushed move.</summary>
-        private int ItemBound()
+        private int ItemBound(bool beforeBlock)
         {
             int worst = 0;
             for (int i = 0; i < _s.ItemModels.Length; i++)
             {
+                if (beforeBlock && _s.IsBlockItem[i])
+                {
+                    continue;
+                }
+
                 ref readonly ModelState m = ref _room.State(_s.ItemModels[i]);
                 int best = Impossible;
                 foreach (int t in _s.ItemTwins[i])
@@ -1406,11 +1656,16 @@ public sealed class WindowOptimizer
         }
 
         /// <summary>The fish's moves still needed, summed: each move moves one fish.</summary>
-        private int FishBound()
+        private int FishBound(bool beforeBlock)
         {
             int total = 0;
             for (int i = 0; i < _s.FishModels.Length; i++)
             {
+                if (beforeBlock && _s.IsBlockFish![i])
+                {
+                    continue;
+                }
+
                 (int x, int y, bool isLeft) = _room.Position(_s.FishModels[i]);
                 (int gx, int gy, bool gLeft, bool gOut) = _goalFish[i];
                 bool isOut = _room.State(_s.FishModels[i]).IsOut;
@@ -1479,7 +1734,8 @@ public sealed class WindowOptimizer
             var path = new List<char>();
             for (int i = node; _store.Parent(i) >= 0; i = _store.Parent(i))
             {
-                path.Add(_s.Symbols[_store.Move(i) & MoveSymbol]);
+                int move = _store.Move(i) & MoveSymbol;
+                path.Add(move == _s.TokenIndex ? _s.Block!.Token : _s.Symbols[move]);
             }
 
             path.Reverse();

@@ -29,10 +29,11 @@ internal static class SheetWriter
     public const int StyleDate = 4;
     public const int StyleGreen = 5;   // integer on green (Excel's "good" fill)
     public const int StylePercent = 6;
+    public const int StyleGreenText = 7; // text on green
 
     /// <summary>
-    /// One worksheet. <paramref name="Green"/> picks the integer cells drawn on
-    /// green, by row and column index; null for none.
+    /// One worksheet. <paramref name="Green"/> picks the integer and text cells
+    /// drawn on green, by row and column index; null for none.
     /// </summary>
     public sealed record Table(string Name, (string Name, Kind Kind)[] Columns, IReadOnlyList<object?[]> Values, Func<int, int, bool>? Green = null);
 
@@ -136,7 +137,7 @@ internal static class SheetWriter
                 switch (columns[c].Kind)
                 {
                     case Kind.Text:
-                        AppendText(xml, cell, (string)value, StyleText);
+                        AppendText(xml, cell, (string)value, table.Green?.Invoke(r, c) == true ? StyleGreenText : StyleText);
                         break;
                     case Kind.Integer:
                         AppendNumber(xml, cell, Convert.ToString(value, CultureInfo.InvariantCulture)!,
@@ -310,7 +311,8 @@ internal static class SheetWriter
     }
 
     // cellXfs: 0 default, 1 header (bold, blue-grey fill), 2 integer "#,##0" (built-in 3),
-    // 3 decimal "#,##0.0", 4 date "yyyy-mm-dd", 5 integer on green (Excel's "good" fill), 6 percent "0.0%". Number formats only fix the shape;
+    // 3 decimal "#,##0.0", 4 date "yyyy-mm-dd", 5 integer on green (Excel's "good" fill), 6 percent "0.0%",
+    // 7 text on green. Number formats only fix the shape;
     // Excel shows the separators of the viewer's locale (a space and a comma in Czech).
     private const string Styles =
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
@@ -323,7 +325,7 @@ internal static class SheetWriter
         "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFC6EFCE\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
         "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
         "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
-        "<cellXfs count=\"7\">" +
+        "<cellXfs count=\"8\">" +
         "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
         "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\"/>" +
         "<xf numFmtId=\"3\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
@@ -331,6 +333,7 @@ internal static class SheetWriter
         "<xf numFmtId=\"165\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
         "<xf numFmtId=\"3\" fontId=\"0\" fillId=\"3\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\" applyFill=\"1\"/>" +
         "<xf numFmtId=\"166\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"3\" borderId=\"0\" xfId=\"0\" applyFill=\"1\"/>" +
         "</cellXfs>" +
         "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>" +
         "</styleSheet>";

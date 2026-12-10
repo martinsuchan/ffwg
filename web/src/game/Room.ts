@@ -295,6 +295,23 @@ export class Room {
     return consumed;
   }
 
+  /** Whether the watchable replay must first let the level script release the
+   *  fish that `symbol` drives - see Controls.waitsForScript. */
+  replayWaitsForScript(symbol: string): boolean {
+    return this.controls.waitsForScript(symbol);
+  }
+
+  /** One round of watchable replay that plays the blocked push the recording
+   *  could not contain, instead of a recorded move - see
+   *  Controls.touchForScript. Settles first exactly like replayRound().
+   *  @return "settling" when the round went to settling or a model going out
+   *  (no attempt used), "touched" when candidate `attempt` was pushed, "none"
+   *  when no candidate is left. */
+  replayTouch(lastSymbol: string | null, attempt: number): "settling" | "touched" | "none" {
+    if (!this.settleUntilGoingOut()) return "settling";
+    return this.controls.touchForScript(lastSymbol, attempt) ? "touched" : "none";
+  }
+
   /** Start a show-driven round - legacy's Level::nextShowAction()'s
    *  room->beginFall(): settle pending falls before the show command runs.
    *  Public entry for the briefcase auto-play "show" (docs/031, Phase 2),

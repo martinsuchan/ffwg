@@ -2,7 +2,8 @@
 <#
 .SYNOPSIS
     Export every level's physics geometry to solver/levels/*.json for the C# solver
-    (Windows 11). See solver/docs/001.
+    (Windows 11), plus solver/levels/images.json, the pictures its live view reads.
+    See solver/docs/001 and solver/docs/033.
 
     The export runs the real browser-side Lua loader (web/src/lua/levelLoader.ts)
     through Playwright, so it needs the dev server. If one isn't already running on

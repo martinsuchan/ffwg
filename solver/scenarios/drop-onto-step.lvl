@@ -1,0 +1,18 @@
+# expect: 13
+# tags:   drop, gravity, support, death, two-fish
+# lesson: A falling item that comes to rest on a wall and a fish at the same time does not kill: staying level with the step is safe, one cell higher is not.
+# trap:   rU r -> dead        (the big fish rises first, so the block lands on it alone)
+# why:    the big fish waits in a pocket right under the drop. The block lands
+#         half on the step beside the pocket and half on the big fish's back,
+#         which is safe; after the big fish has risen it would land on the fish
+#         alone.
+# s: fish_small >
+# b: fish_big >
+# a: item_light
+XXXXXXXXXXXXX
+Xsss.aa......
+XXXXXX.......
+XXXXXX.......
+XXXXXXXbbbbXX
+XXXXXXXbbbbXX
+XXXXXXXXXXXXX

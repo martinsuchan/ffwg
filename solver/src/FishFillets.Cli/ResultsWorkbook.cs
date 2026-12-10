@@ -15,7 +15,10 @@ namespace FishFillets.Cli;
 /// source are left out. An "our" cell is green where we hold the best known
 /// solution, i.e. one at least as short as the hall of fame's, and a "bundled"
 /// cell where the game's own solution already is. "bound %" is the
-/// proven lower bound as a share of the shortest known solution.</para>
+/// proven lower bound as a share of the shortest known solution. "time" and
+/// "memory" are what a solved level took (green where proven), or, marked
+/// <c>~</c>, <see cref="ResultsEstimate"/>'s extrapolation of what reaching the
+/// shortest known solution would take.</para>
 ///
 /// <para>The CSV stays the record: it is what <see cref="ResultsFile.Load"/>
 /// reads back and merges into, and what diffs readably in git. This file is a
@@ -35,9 +38,14 @@ public static class ResultsWorkbook
         ("best", Kind.Integer), ("bundled", Kind.Integer), ("our", Kind.Integer),
         ("width", Kind.Integer), ("height", Kind.Integer), ("items", Kind.Integer),
         ("proven", Kind.Text), ("bound", Kind.Integer), ("bound %", Kind.Percent),
-        ("expanded", Kind.Integer), ("stored", Kind.Integer), ("seconds", Kind.Decimal),
+        ("expanded", Kind.Integer), ("stored", Kind.Integer), ("time", Kind.Text), ("memory", Kind.Text),
         ("status", Kind.Text), ("recorded", Kind.Date),
     ];
+
+    /// <summary>The time and memory columns: drawn green on a level A* has proven, like a best "our".</summary>
+    private static readonly int TimeColumn = Array.FindIndex(Columns, c => c.Name == "time");
+
+    private static readonly int MemoryColumn = Array.FindIndex(Columns, c => c.Name == "memory");
 
     /// <summary>The column holding our move count, drawn green where we hold the best.</summary>
     private static readonly int OurColumn = Array.FindIndex(Columns, c => c.Name == "our");
@@ -72,7 +80,8 @@ public static class ResultsWorkbook
             "results",
             Columns,
             rows.Select(Values).ToList(),
-            (r, c) => (c == OurColumn && HoldsBest(rows[r])) || (c == BundledColumn && BundledIsBest(rows[r])));
+            (r, c) => (c == OurColumn && HoldsBest(rows[r])) || (c == BundledColumn && BundledIsBest(rows[r]))
+                      || ((c == TimeColumn || c == MemoryColumn) && rows[r].Run is { Proven: true }));
     }
 
     /// <summary>One row's cell values in column order; null for a blank cell.</summary>
@@ -95,7 +104,8 @@ public static class ResultsWorkbook
             BoundShare(row),
             r is null ? null : r.Expanded,
             r is null ? null : r.Stored,
-            r is null ? null : r.Seconds,
+            ResultsEstimate.TimeCell(row),
+            ResultsEstimate.MemoryCell(row),
             Text(r?.Status),
             r is null ? null : DateSerial(r.Recorded),
         ];
@@ -103,7 +113,7 @@ public static class ResultsWorkbook
 
     /// <summary>
     /// How far the proven lower bound has got towards the shortest known
-    /// solution (the hall of fame's or ours, whichever is shorter): 100 % means
+    /// solution (<see cref="ResultsEstimate.Target"/>): 100 % means
     /// that solution is proven optimal. Unlike the bare bound it compares across
     /// levels, so sorting by it shows which unproven levels are closest.
     /// </summary>
@@ -114,7 +124,7 @@ public static class ResultsWorkbook
             return null;
         }
 
-        int shortest = new[] { row.Best, run.Moves }.Where(m => m > 0).DefaultIfEmpty(0).Min();
+        int shortest = ResultsEstimate.Target(row);
         return shortest > 0 ? (double)run.Bound / shortest : null;
     }
 

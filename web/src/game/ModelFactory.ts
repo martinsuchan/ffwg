@@ -63,12 +63,13 @@ export function createModel(kind: string, loc: V2, shape: string): Cube {
 /** Any driveable fish, including windoze's extra couple - used for both unit
  *  creation and rendering (extra fish animate through the normal fish path). */
 export function isFishKind(kind: string): boolean {
-  return (
-    kind === "fish_small" ||
-    kind === "fish_big" ||
-    kind.startsWith("fish_extra") ||
-    kind.startsWith("fish_EXTRA")
-  );
+  return kind === "fish_small" || kind === "fish_big" || isExtraFishKind(kind);
+}
+
+/** windoze's extra couple (fish_extra-wxyz / fish_EXTRA-WXYZ): no keys of
+ *  their own, driven only once the level script hands them control. */
+export function isExtraFishKind(kind: string): boolean {
+  return kind.startsWith("fish_extra") || kind.startsWith("fish_EXTRA");
 }
 
 /** legacy ModelFactory::parseExtraControlSym: the four move symbols are encoded

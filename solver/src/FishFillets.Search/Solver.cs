@@ -28,6 +28,14 @@ public sealed record SolveOptions
 
     public long MaxNodes { get; init; } = 20_000_000;
 
+    /// <summary>
+    /// Stops the search when the machine runs out of memory (solver/docs/041),
+    /// checked every 4096 expansions alongside <see cref="MaxNodes"/>; null for
+    /// no memory check. Plain A* also lets it veto a doubling of the visited
+    /// set's buckets, running on at a higher load factor instead.
+    /// </summary>
+    public MemoryGuard? Memory { get; init; }
+
     public TimeSpan? TimeLimit { get; init; }
 
     public Action<string>? Progress { get; init; }
@@ -119,6 +127,16 @@ public sealed record SolveOptions
     /// <see cref="DetectStuck"/> runs in parallel (its cache is thread-safe).
     /// </summary>
     public int Threads { get; init; } = 1;
+
+    /// <summary>
+    /// Something watching the search: periodic snapshots of the node being
+    /// expanded and the best so far, and a way to pause (see
+    /// <see cref="SolveObserver"/>; <c>ffsolve solve --view</c>). Null - the
+    /// default - leaves the search exactly as it is. Set, it costs one compare
+    /// per expansion plus the snapshots themselves, and changes no count or
+    /// answer. Plain A* only; the macro, layout and item solvers ignore it.
+    /// </summary>
+    public SolveObserver? Observer { get; init; }
 }
 
 public sealed record SolveResult(
@@ -251,6 +269,17 @@ public sealed partial class Solver
     private readonly BucketQueue _queue = new();
 
     private double _weight = 1.0;
+
+    // SolveOptions.Observer's state (see Observe): the best expanded node so
+    // far, when the next snapshot is due, and a room and key buffer of its own
+    // to turn a stored node back into a board - never _room, which the search
+    // restores by undoing moves and so must not be disturbed.
+    private int _bestNode = -1;
+    private int _bestG;
+    private int _bestH;
+    private double _nextObserve;
+    private Room? _observeRoom;
+    private byte[]? _observeWide;
 
     /// <summary>
     /// The partial-order reduction's view of a state: what its own incoming
@@ -414,6 +443,79 @@ public sealed partial class Solver
 
     public SolveResult Solve(SolveOptions options)
     {
+        var started = Stopwatch.StartNew();
+        using MemoryGuard.Lease? lease = options.Memory?.Register();
+        _lease = lease;
+        _store.GrowthGate = lease is null ? null : lease.CanGrow;
+        _memoryExpanded = 0;
+        _memoryGenerated = 0;
+        _memoryDeepestF = 0;
+        _layers.Clear();
+        try
+        {
+            return SolveCore(options);
+        }
+        catch (OutOfMemoryException)
+        {
+            // The guard should stop the search well before this; if an allocation
+            // fails anyway, report how far it got rather than crash. The store is
+            // not read again - the counts are from the last memory check.
+            return new SolveResult(
+                null, false, "out of memory", _memoryExpanded, _memoryGenerated, _store.Count,
+                ProvenBound(_memoryDeepestF), started.Elapsed);
+        }
+        finally
+        {
+            _store.GrowthGate = null;
+            _lease = null;
+        }
+    }
+
+    // (f, expansions) each time the last Solve first reached a new f.
+    private readonly List<(int F, long Expanded)> _layers = [];
+
+    /// <summary>
+    /// The last <see cref="Solve"/>'s growth per +1 of f (<see cref="GrowthEstimate"/>,
+    /// solver/docs/042), or 0 when its f is no lower bound (weight above 1, a
+    /// toll) or the run was too short to tell.
+    /// </summary>
+    public double Growth => _weight <= 1.0 && _workPenalty <= 0 ? GrowthEstimate.FromMarks(_layers) : 0;
+
+    /// <summary>The last <see cref="Solve"/>'s marks: each new f, with the expansions done when it was first reached.</summary>
+    public IReadOnlyList<(int F, long Expanded)> Layers => _layers;
+
+    // The memory check's lease for the running Solve, and the counts at its last
+    // check (what an out-of-memory result reports).
+    private MemoryGuard.Lease? _lease;
+    private long _memoryExpanded;
+    private long _memoryGenerated;
+    private int _memoryDeepestF;
+
+    /// <summary>
+    /// The memory check, every 4096 expansions: a status to abandon with, or null
+    /// to go on. Also records the counts for an out-of-memory result.
+    /// </summary>
+    private string? MemoryStop(long expanded, long generated, int deepestF)
+    {
+        _memoryExpanded = expanded;
+        _memoryGenerated = generated;
+        _memoryDeepestF = deepestF;
+        if (_lease is null)
+        {
+            return null;
+        }
+
+        // Indices are ints; well before they run out is as far as the store goes.
+        if (_store.Count >= int.MaxValue - (1 << 20))
+        {
+            return "memory limit reached (state index full)";
+        }
+
+        return _lease.ShouldStop(MemoryBytes, out string why) ? $"memory limit reached ({why})" : null;
+    }
+
+    private SolveResult SolveCore(SolveOptions options)
+    {
         var stopwatch = Stopwatch.StartNew();
         _weight = options.Weight;
         _mode = options.PartialOrder;
@@ -438,6 +540,8 @@ public sealed partial class Solver
         _store.Clear();
         _queue.Clear();
         _room.Reset();
+        _bestNode = -1;
+        _nextObserve = options.Observer?.Seconds ?? 0;
 
         if (_room.IsSolved())
         {
@@ -484,6 +588,7 @@ public sealed partial class Solver
         long expanded = 0, generated = 1;
         int deepestF = 0;
         double nextReport = options.ProgressSeconds;
+        bool observed = options.Observer is not null;
 
         // Lowest f first. A push below the current bucket - possible above
         // weight 1, or with the toll - pulls the cursor back (BucketQueue).
@@ -504,7 +609,11 @@ public sealed partial class Solver
                 // f is a real lower bound on the cost through the node. Above 1
                 // it is an inflated priority and means nothing, so it is not
                 // reported as a bound (see Abandoned).
-                deepestF = Math.Max(deepestF, f);
+                if (f > deepestF)
+                {
+                    deepestF = f;
+                    _layers.Add((f, expanded));
+                }
 
                 _codec.Decode(_store.Key(nodeIndex), _wide);
                 _room.RestoreMobile(_wide, _mobile);
@@ -536,6 +645,10 @@ public sealed partial class Solver
                 }
 
                 expanded++;
+                if (observed)
+                {
+                    TrackBest(nodeIndex, g);
+                }
 
                 byte sleep = _mode == PartialOrderMode.SleepSets ? _po[nodeIndex].Sleep : (byte)0;
                 int reversal = _skipReversals ? Reversal(nodeIndex) : -1;
@@ -721,13 +834,18 @@ public sealed partial class Solver
                     _queue.Push(childIndex, childF);
                 }
 
-                ReportProgress(options, stopwatch, expanded, f, ref nextReport);
+                ReportProgress(options, stopwatch, expanded, f, nodeIndex, ref nextReport);
                 _stuck.TrimIfFull();
                 EndStuckProbation(expanded);
 
                 if (expanded >= options.MaxNodes)
                 {
                     return Abandoned("node limit reached", expanded, generated, deepestF, stopwatch);
+                }
+
+                if ((expanded & 0xFFF) == 0 && MemoryStop(expanded, generated, deepestF) is { } memoryStatus)
+                {
+                    return Abandoned(memoryStatus, expanded, generated, deepestF, stopwatch);
                 }
 
                 if (options.TimeLimit is { } limit && stopwatch.Elapsed > limit)
@@ -1094,25 +1212,117 @@ public sealed partial class Solver
     /// a system call, and at over a million expansions a second, checking on
     /// every one of them is a measurable tax for something the user reads a few
     /// times a minute.
+    ///
+    /// <para>Also the observer's hook (<see cref="SolveOptions.Observer"/>), on
+    /// the same gate but its own timer: <paramref name="node"/> is the node just
+    /// expanded. Both run on the solver thread with no workers active.</para>
     /// </summary>
     private void ReportProgress(
-        SolveOptions options, Stopwatch stopwatch, long expanded, int f, ref double nextReport)
+        SolveOptions options, Stopwatch stopwatch, long expanded, int f, int node, ref double nextReport)
     {
-        if (options.Progress is null || (expanded & 0xFFF) != 0)
+        if ((expanded & 0xFFF) != 0)
         {
             return;
         }
 
+        if (options.Progress is not null)
+        {
+            double elapsed = stopwatch.Elapsed.TotalSeconds;
+            if (elapsed >= nextReport)
+            {
+                nextReport = elapsed + options.ProgressSeconds;
+                options.Progress(
+                    $"  {elapsed,6:F0}s  f={f,-4} expanded {expanded,12:N0}  stored {_store.Count,12:N0}  " +
+                    $"{expanded / Math.Max(elapsed, 0.001) / 1000,7:F0}k/s  {GC.GetTotalMemory(false) / (1024.0 * 1024),6:F0} MB" +
+                    (_lease is null ? "" : $"  free {MemoryGuard.Gb(_lease.Guard.LastAvailable)}"));
+            }
+        }
+
+        if (options.Observer is { } observer)
+        {
+            Observe(observer, stopwatch, expanded, f, node);
+        }
+    }
+
+    /// <summary>
+    /// Best-so-far bookkeeping for the observer, once per expansion: the
+    /// expanded node with the smallest estimate, ties going to the deeper one
+    /// (more of the way done). Only reads, so counts and order are unaffected,
+    /// and serial and parallel runs pick the same node.
+    /// </summary>
+    private void TrackBest(int node, int g)
+    {
+        int h = _store.Estimate(node);
+        if (_bestNode < 0 || h < _bestH || (h == _bestH && g > _bestG))
+        {
+            _bestNode = node;
+            _bestG = g;
+            _bestH = h;
+        }
+    }
+
+    /// <summary>
+    /// Delivers a snapshot if one is due, then honours a pause: the stopwatch
+    /// stops while the observer holds the search, so elapsed time, rate and the
+    /// time limit all exclude it.
+    /// </summary>
+    private void Observe(SolveObserver observer, Stopwatch stopwatch, long expanded, int f, int node)
+    {
         double elapsed = stopwatch.Elapsed.TotalSeconds;
-        if (elapsed < nextReport)
+        if (elapsed < _nextObserve)
         {
             return;
         }
 
-        nextReport = elapsed + options.ProgressSeconds;
-        options.Progress(
-            $"  {elapsed,6:F0}s  f={f,-4} expanded {expanded,12:N0}  stored {_store.Count,12:N0}  " +
-            $"{expanded / Math.Max(elapsed, 0.001) / 1000,7:F0}k/s  {GC.GetTotalMemory(false) / (1024.0 * 1024),6:F0} MB");
+        bool paused = observer.BeginSnapshot();
+        if (observer.Snapshot is { } deliver)
+        {
+            SolveNode current = Describe(node, _store.Cost(node), _store.Estimate(node));
+            SolveNode? best = _bestNode < 0 ? null
+                : _bestNode == node ? current with { G = _bestG, H = _bestH }
+                : Describe(_bestNode, _bestG, _bestH);
+            deliver(new SolveSnapshot(
+                elapsed, expanded, _store.Count, expanded / Math.Max(elapsed, 0.001), MemoryBytes, f,
+                current, best, paused));
+        }
+
+        observer.WaitWhilePaused(stopwatch);
+
+        // From the end of the snapshot (and any pause): a slow consumer or a
+        // tiny period must not turn the search into nothing but snapshots.
+        _nextObserve = stopwatch.Elapsed.TotalSeconds + observer.Seconds;
+    }
+
+    /// <summary>
+    /// A stored node as the observer sees it: its path, and the board decoded
+    /// from its key on the observer's own room.
+    /// </summary>
+    private SolveNode Describe(int index, int g, int h)
+    {
+        // Seeded from the search's own room, whose frozen models stand where the
+        // opening settled them - not where the level file declares them. A level
+        // may declare an item in mid-air and let the opening drop it (society's
+        // snail, item 11, declared at (7,2), resting at (7,12)); RestoreFromKey
+        // would put such a frozen item back in the air. Only the mobile models
+        // are then rewritten per node.
+        if (_observeRoom is null)
+        {
+            _observeRoom = new Room(_room.Level);
+            _observeRoom.RestoreFrom(_room.Capture());
+        }
+
+        _observeWide ??= new byte[_wide.Length];
+        _codec.Decode(_store.Key(index), _observeWide);
+        _observeRoom.RestoreMobile(_observeWide, _mobile);
+
+        var models = new ModelPosition[_room.Level.Models.Length];
+        for (int i = 0; i < models.Length; i++)
+        {
+            ref readonly ModelState m = ref _observeRoom.State(i);
+            models[i] = new ModelPosition(m.X, m.Y, m.IsAlive, m.IsOut, m.IsLost, m.IsLeft);
+        }
+
+        return new SolveNode(g, h, Reconstruct(index), models);
     }
 
     /// <summary>

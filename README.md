@@ -121,8 +121,9 @@ Runs the Playwright end-to-end suite (`web/tests/`) against a fresh dev server:
 world-map boot, pedometer, level load + browser Back, settings/localization, an
 all-levels Lua-load sweep that also checks every host function the original
 registers is bound, an all-solutions headless replay, sandbox vs standard gating,
-progress backup/restore, replay → MP4 export, and the plan interrupt on a fish's
-death or exit.
+progress backup/restore, replay → MP4 export, the plan interrupt on a fish's
+death or exit, the ZX and mirror draw effects, the solution compare view, the
+replay's layout and browser Back, and windoze's scripted hand-over in a replay.
 
 ## Repository layout
 
@@ -131,8 +132,12 @@ death or exit.
 - [`legacy/`](legacy/) — the original C++/SDL1.2/Lua source, kept as reference and
   as the source of the Lua content that's reused at runtime. See
   [`legacy/README`](legacy/README) to build/run the original.
-- [`solver/`](solver/) — a separate C#/.NET console solver (`ffsolve`) plus a WPF
-  level editor; see [`solver/README.md`](solver/README.md).
+- [`solver/`](solver/) — a separate C#/.NET console solver (`ffsolve`), a WPF
+  level editor with a live view of the search (`ffedit`), and a text CLI for AI
+  agents to play levels (`ffgame`); see [`solver/README.md`](solver/README.md).
+- [`transformer/`](transformer/) — looped transformers with hand-written (never
+  trained) weights that run the game's physics, checked move by move against the
+  solver; see [`transformer/README.md`](transformer/README.md).
 - [`docs/`](docs/) — a dated, numbered dev log, one entry per milestone;
   [`docs/BACKLOG.md`](docs/BACKLOG.md) is the feature-status / FF NG comparison /
   open-items summary, and [`docs/README.md`](docs/README.md) explains the log
@@ -142,10 +147,13 @@ death or exit.
   dev server), `build.ps1` (type-check + production build, `-Preview` to serve
   it), `test.ps1` (e2e suite), `new-doc.ps1` (scaffold a log entry),
   `build-solver.ps1` (build + test the solver), `export-levels.ps1` (regenerate
-  the solver's level JSON from the Lua content), plus the lower-level
+  the solver's level JSON from the Lua content), `play-agent.ps1` (a Claude Code
+  agent plays a level through `ffgame`), `test-transformer.ps1` (the transformer
+  tree's tests), plus the lower-level
   asset-conversion scripts `setup.ps1` orchestrates.
 - [`CLAUDE.md`](CLAUDE.md) — repo-wide notes for AI assistants, with per-tree details in
-  [`web/CLAUDE.md`](web/CLAUDE.md), [`solver/CLAUDE.md`](solver/CLAUDE.md) and
+  [`web/CLAUDE.md`](web/CLAUDE.md), [`solver/CLAUDE.md`](solver/CLAUDE.md),
+  [`transformer/CLAUDE.md`](transformer/CLAUDE.md) and
   [`legacy/CLAUDE.md`](legacy/CLAUDE.md). The change log lives in [`docs/`](docs/).
 
 Equivalent commands by hand, from `web/`: `npm install`, `npm run dev`,

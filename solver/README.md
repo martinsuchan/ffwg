@@ -11,9 +11,9 @@ else. See [`docs/`](docs) for this tree's log, and the repo-root `docs/` for the
 port's.
 
 **Status:** the physics port is verified (all 81 recorded reference solutions
-replay to *Solved*). Nine levels are solved to **proven** optimality, all matching
-the hall of fame; four more have solutions shorter than the ones bundled with the
-game. `ffsolve results` is the live scoreboard.
+replay to *Solved*). 16 levels are solved to **proven** optimality; 13 have
+solutions shorter than the archive's (Brian Raiter's *Fish Fillets Solution
+Archive*, kept in `legacy/solution/old/`). `ffsolve results` is the live scoreboard.
 
 ## Layout
 
@@ -23,10 +23,13 @@ solver/
   src/FishFillets.Search/    A*, the window optimiser, the level reduction, the smoother
   src/FishFillets.Cli/       the `ffsolve` console app
   src/FishFillets.Editor/    `ffedit`, a WPF editor for simplifying levels
+  src/FishFillets.Harness/   `ffgame`, a text CLI for AI agents (or people) to play levels
   tests/                     MSTest suite (dotnet test)
-  levels/                    exported level geometry (checked in, 82 levels)
-  solutions/                 solutions shorter than the bundled ones
+  levels/                    exported level geometry (checked in, 82 levels) + images.json for the live view
+  scenarios/                 hand-written item scenarios (.lvl), played by tests and ffgame
+  solutions/                 solutions shorter than the archive's
   docs/                      milestone log, hall of fame, results.csv, window-results.csv
+  report/                    summary page of the results (index.html cs, en.html), pictures by render-levels.py
 ```
 
 ## Getting started
@@ -55,6 +58,19 @@ commands and `dotnet src\FishFillets.Cli\bin\Release\net11.0\ffsolve.dll` (or
 `dotnet run -c Release`) for anything that runs minutes. Publishing needs the
 **"Desktop development with C++"** workload in the Visual Studio Installer;
 nothing else here does.
+
+**On Linux** (e.g. a VM for long searches) everything except the WPF editor
+`ffedit` runs: build the CLI project rather than the solution, and call `dotnet`
+directly, since the scripts are PowerShell for Windows. `--view` needs the
+editor; without it the search runs on with no window.
+
+```
+dotnet build src/FishFillets.Cli -c Release
+dotnet test tests/FishFillets.Physics.Tests -c Release
+dotnet src/FishFillets.Cli/bin/Release/net11.0/ffsolve.dll solve society --memory max
+```
+
+Native AOT on Linux needs `clang` and `zlib1g-dev` (`dotnet publish src/FishFillets.Cli -r linux-x64 -c Release`).
 
 ---
 
@@ -85,7 +101,8 @@ shorter solution exists.
 | option | default | meaning |
 | --- | --- | --- |
 | `--seconds N` | none | give up after N seconds |
-| `--nodes N` | 20,000,000 | give up after N expansions (this is also the memory cap in practice) |
+| `--memory M` | `auto` | run until memory runs out, not to a guessed node count ([docs/041](docs/041-2026-12-09-memory-limit.md)). `auto`: for a PC still in use. Up to 3/4 of the RAM free at start, leaving at least max(4 GB, 15 % of RAM) free. `max`: for a PC left to the solver. Runs until ~1 GB is left (file cache included) or Windows starts paging the process out. `GB`, e.g. `12`: that much, with `max`'s checks. `off`: no memory check, and the node limit defaults to 20,000,000 as before. See *Memory* below |
+| `--nodes N` | none | give up after N expansions (`0` = none). With `--memory off` the default is 20,000,000 |
 | `--weight W` | 1.0 | inflate the heuristic. >1 drops the optimality proof. Rarely helps on its own — see `--work` |
 | `--work N` | 0 | charge N extra per cell of a movable item on a fish's way out ([docs/013](docs/013-2026-08-17-reduction-fixes-and-work-heuristic.md)). Reaches levels A\* cannot; drops the optimality proof. Try 3, then 8 |
 | `--no-stuck` | detection on | keep states where something is stuck for good. By default they are dropped: a fish that has to leave walled in, or a goal_out item that can never move again ([docs/020](docs/020-2026-11-13-stuck-detection-by-default.md)). Always sound; 61–63% of what plain A\* stores on wc and society. Switches itself off after ~1M expansions if it has neither dropped a state nor raised an estimate |
@@ -98,12 +115,43 @@ shorter solution exists.
 | `--progress N` | 1 | progress line every N seconds (`0` silences) |
 | `--quiet` | off | no progress lines |
 | `--no-record` | off | don't merge the run into `docs/results.csv` |
+| `--view` | off | watch the search live in a window — see below. Plain A\* only |
+| `--view-seconds N` | 1 | search time between the window's snapshots (implies `--view`) |
+| `--viewer PATH` | `ffedit.exe` beside ffsolve, else the editor's build output | the viewer to start (implies `--view`) |
 
 ```
 ffsolve solve start                                  # solves in ~1.5 s
-ffsolve solve stairs --nodes 60000000 --seconds 600  # needs a bigger budget
+ffsolve solve stairs --seconds 600                   # runs until memory or time runs out
 ffsolve solve cabin1 --work 3 --seconds 300          # give up optimality for reach
 ffsolve solve cellar --out solutions\cellar.lua
+```
+
+### `--view`
+
+Opens a read-only window (`ffedit --watch`, a separate process fed over a pipe) that
+shows the search as it runs, so you can see what it spends its time on. Every
+`--view-seconds` of search time it gets a snapshot: the board of the node being
+expanded and of the **best node so far** (smallest h, ties to the larger g),
+switchable, each with g/h and its move string, plus f, expanded, stored, rate and
+memory. Models the reduction proves immobile are dimmed.
+
+- **Pause / Step / Resume** in the window stop the search at the next snapshot
+  (`Step` runs to the one after, then pauses again). The console prints
+  `paused (viewer)` / `resumed`. A pause is not counted as search time: elapsed,
+  rate and `--seconds` exclude it, and the search expands exactly the nodes it would
+  have without the window.
+- **Closing the window does not stop the solve**: it resumes if paused and finishes
+  in the console. At the end the window shows the result and stays open.
+- Plain A\* only (with `--threads` or without): `--macro`, `--layouts`, `--items`,
+  `--all` and `--levels-list` refuse it. Console progress, `--out` and the results
+  record are unchanged.
+- It needs the editor built: `dotnet build src\FishFillets.Editor -c Release` from
+  `solver/` (`scripts\build-solver.ps1` builds it too). ffsolve looks for
+  `ffedit.exe` beside itself, then in the editor's `bin\Release` and `bin\Debug`
+  output under the repo; not found, it says so and solves without the view.
+
+```
+ffsolve solve stairs --view --no-record
 ```
 
 ### `--macro`
@@ -132,10 +180,42 @@ memory:
       45s  f=137  expanded    9,904,128  stored   10,698,584      220k/s     925 MB
 ```
 
-**Memory is what runs out first**, not CPU — roughly 40-60 bytes per stored state
-(`bench --suite` prints the exact figure), with about 1.35 states stored per
-expansion, so 20 M nodes is about 1.5 GB. Raise `--nodes` only as far as RAM allows.
-`society` ran 70 M expansions (95 M states, ~4.3 GB) in 110 s on 12 cores.
+**Memory is what runs out first**, not CPU. A stored state costs roughly 40-60 bytes
+(`bench --suite` prints the exact figure), and each expansion stores about 1.35 states,
+so 20 M expansions is about 1.5 GB. `society` ran 70 M expansions (95 M states, ~4.3 GB)
+in 110 s on 12 cores.
+
+So by default the search runs until **memory** runs out, not until a node count
+([docs/041](docs/041-2026-12-09-memory-limit.md)). Every 4096 expansions, and with a fresh
+reading at most every 200 ms, it checks the RAM free on the machine and its own private
+bytes, and stops with `memory limit reached (<why>)` and the bound it reached:
+
+| why | meaning |
+| --- | --- |
+| `budget` | the process holds its budget (`auto`: 3/4 of the RAM free at start; `--memory GB`) |
+| `free RAM` | the RAM free on the machine is below the floor (`auto`: max(4 GB, 15 % of RAM), at most 1/4 of what was free; `max`/`GB`: max(1 GB, 3 % of RAM)) |
+| `commit` | the commit charge is within the floor of the commit limit; past it allocations fail even with RAM free |
+| `paging` | `max`/`GB` only: in two readings in a row, the process's private bytes are ahead of its working set by 0.5 GB or 3 % more than they ever were. Windows is trimming it: the first sign of paging |
+
+On **Linux** the same figures come from `/proc` and the cgroup limits. Free RAM is
+`MemAvailable`, which includes the reclaimable page cache, capped by any cgroup
+memory limit (a container, a systemd slice). Private bytes are `RssAnon + VmSwap`,
+so `paging` means the process is being swapped out. Linux usually overcommits: when
+memory runs out, the OOM killer ends the process instead of an allocation failing,
+so the floor is all that protects the search. With strict overcommit
+(`vm.overcommit_memory = 2`), `commit` uses `CommitLimit − Committed_AS`.
+
+"Free" is Windows' *available* memory, and that includes the **standby** list (the file
+cache and SysMain's prefetch, shown as *Cached* in Task Manager). Windows gives it
+back on demand without writing anything to disk, so `max` uses it as well.
+Other programs then read their files from disk again, but nothing is swapped yet.
+
+Before the visited set's bucket array doubles (4 bytes a slot, and the old array is
+held while the new one fills), the guard checks that the new one fits. If it does
+not, the table keeps filling at a load factor above one. Chains get longer and
+lookups slower, but the last stretch of memory still holds states, where stopping
+at the doubling would leave it unused. If an allocation fails anyway, the search
+ends with `out of memory` and keeps the bound it reached.
 
 ### `--layouts`
 
@@ -173,7 +253,8 @@ in the real game).
 | --- | --- | --- |
 | `--parallel N` | `min(cores, 4)` | levels at a time |
 | `--seconds N` | 60 | per level |
-| `--nodes N` | 20,000,000 | per level |
+| `--memory M` | `auto` | as above, but **one budget for the whole batch** (all levels run in one process). When memory runs out, only the level holding the most stops. The others are left alone for 3 s while its memory is freed |
+| `--nodes N` | none | per level; 20,000,000 with `--memory off` |
 | `--weight W` | 1.0 | as above |
 | `--work N` | 0 | as above |
 | `--out-dir DIR` | — | write each solution found into DIR |
@@ -184,7 +265,7 @@ before CPU** — a hard level can hold 1.5 GB+. Raise it for a sweep of easy lev
 lower it for hard ones.
 
 ```
-ffsolve solve --all --parallel 3 --seconds 900 --nodes 30000000
+ffsolve solve --all --parallel 3 --seconds 900 --memory max
 ```
 
 Results are saved after *each* level, so an interrupted batch keeps what it
@@ -216,6 +297,8 @@ Without `--moves` it starts from `legacy/solution/`, which holds the best soluti
 | `--no-skip-reversals` | off | also simulate moves that undo a fast move |
 | `--grow N`, `--max-window N` | off | after a full round at one size, grow the window by N and go again; stops after the first size at which a window hits a per-window limit, or at `--max-window`. The stride then defaults to N. That loses nothing: a window of the last size, starting anywhere, lies inside one of this size starting on the stride, and a window finds every shortcut inside it. In general a stride s at window W covers every stretch of up to W - s + 1 moves |
 | `--grow-per-start` | off | with `--grow`: a window that hits a per-window limit blocks only its own start room, not the whole run. Larger windows from that room are skipped (logged as `blocked`); the others go on growing until every window of a size is blocked, or `--max-window`/`--seconds` ([docs/030](docs/030-2026-11-22-incremental-windows.md)) |
+| `--symbols S` | all | only windows whose moves use just these symbols, searched with only these moves. For windoze, where the level script lets one couple move at a time: `udlrUDLR` searches the normal fish's parts and skips the bonus window's part and every window across a hand-over ([docs/034](docs/034-2026-12-03-windoze-bonus.md)). Use its own `--state` file: its barren windows are barren only under the restriction. Not with `--deep`; no window-results.csv rows |
+| `--atomic S --atomic-touch P:T` | off | the solution's one stretch of moves in `S` is played as one move (written `#`): windows may span it and move it, and it may start only where fish model `P`'s blocked push leaves `P` and model `T` touched. For windoze: `--atomic wxyzWXYZ --atomic-touch 11:4` (with `--symbols udlrUDLR`) searches windows across the hand-over, the bonus part kept whole ([docs/035](docs/035-2026-12-03-atomic-hand-over.md)). Window indices in the logs are in that shorter string. Not with `--deep`; no window-results.csv rows |
 | `--window-seconds N`, `--window-memory GB` | none | per-window limits, like `--nodes`: a window that reaches one gives up and reports how far it got. `--nodes 0` drops the node limit. The memory is the worker's state table and queue |
 | `--order sequential\|spread` | sequential | the order windows are searched in: from the start of the solution to its end. `spread` starts one window per thread at 1/(t+1), 2/(t+1)... of the solution, then always the middle of the widest stretch not yet searched, so a run stopped early has sampled the whole solution evenly. A finished round gives the same result in either order |
 | `--heuristic full\|walls\|manhattan` | full | the window search's lower bound. `walls`: each fish's distance to its target around the walls, facing included (the walls-only BFS of the main solver's exit bound). `full`: that, or the item furthest from its target if more (sideways and up it moves only when pushed, one cell a move; down is free; sliding out over the border is free). `manhattan`: straight lines, as before docs/029's rework. All are admissible |
@@ -235,6 +318,72 @@ ffsolve improve hole --window 24 --stride 2
 
 **No time limit** — it runs to fixpoint, which can take hours on a long level.
 
+### `improve --deep` — big windows only where shortcuts were found
+
+```
+ffsolve improve <level> --deep [options]
+```
+
+The plain mode tiles the whole solution with one window size and grows it everywhere,
+so its big sizes are expensive everywhere. `--deep` searches only around the **sites**:
+the stretches where the current solution already differs from the game's original
+(`legacy/solution/old/<level>.lua`), found by lining the two up by the states they pass
+through (`SolutionDiff`, the solver's twin of the web compare view). Each site is centred
+in its window and padded by the same number of moves on both sides; each site climbs on its
+own, as big as memory allows ([docs/032](docs/032-2026-12-01-deep-windows.md)).
+
+| option | default | meaning |
+| --- | --- | --- |
+| `--deep` | off | this mode |
+| `--pad N` | 0 | moves added on each side of a site at first (0: the window is the site itself) |
+| `--grow N` | 4 | after a window that finds nothing, that site's pad grows by N/2 per side (at least 1) |
+| `--sites a-b,c-d` | the diff | these spans (state indices into the starting solution) instead of the diff. They follow the solution through splices: an index past a splice shifts, one inside it widens to the splice's ends |
+| `--reference FILE.lua` | `legacy/solution/old/<level>.lua` | find the sites against this solution instead |
+| `--max-window N` | none | a window longer than N is not started |
+| `--window-memory GB\|auto` | auto | `auto`: 3/4 of the physical memory free at start, split between the threads (also usable without `--deep`) |
+| `--threads N` | 2 | as above; deep windows are big, so memory binds first |
+| `--nodes N` | 0 (none) | as above |
+| `--window-seconds N` | none | as above |
+
+Everything else (`--seconds`, `--out`, `--resume`, `--state`, `--window-log`, `--heuristic`,
+`--no-merge`, `--no-record`) works as in the plain mode.
+
+- **Per-site scheduling, no rounds.** Each group of sites climbs independently: a window
+  that holds no shortcut makes the same site's next window (pad + `--grow`/2 per side)
+  available at once; a window that hits a per-window limit ends that site, even its first
+  one. A free thread never waits for the others: it takes the **shortest** window available
+  (then the leftmost), so a cheap site climbs fast while a big window runs. The console
+  shows `start [a..b] len (site k, pad p)` for each job, the window's result, `this site
+  grows no further` on a limit, and a `--- plan (...)` line at the start and after every
+  splice (`S site(s) -> G group(s): R running, W waiting, B blocked, T too long, D done: ...`).
+- **No overlapping windows in flight.** A window that overlaps a running one waits until it
+  ends. So a splice never touches another running window; each is found again by its two
+  rooms when it ends.
+- **Splices** happen as soon as a window finds a shortcut (replayed first). Then the sites
+  are taken afresh from the diff and every group not running starts again at the first pad:
+  windows already searched are passed at once, so only those touching the new moves cost
+  anything. `--out` is rewritten at once.
+- **Merging.** Groups whose next windows overlap share one window (the union of their spans,
+  at the smaller pad); windows that only touch stay apart, since they splice independently.
+  A group that overlaps a running window does not merge with it; it waits.
+- **Blocking.** A window that hits a per-window limit (now, or recorded in `--state`) is
+  remembered by its two rooms. A window containing it would cost at least as much, so it is
+  never started: that site stops growing, the others go on. Blocked sites take no part in
+  merging.
+- **Stops** when nothing runs and nothing is left to start (every group blocked, over
+  `--max-window`, or its window is the whole solution and searched), or at `--seconds`
+  (running windows are stopped).
+- Windows searched are kept in memory for the whole run even without `--state`.
+- A shortened solution goes into `docs/results.csv` as `deep, improved by N`. Deep runs are
+  **not** added to `docs/window-results.csv` (its columns assume a round covers the whole
+  solution); `--window-log` holds every deep window.
+- A level without an `old/` original has no sites: pass `--sites` (or `--reference`).
+
+```
+ffsolve improve barrel --deep --state barrel-deep.state --window-log barrel-deep.csv --out barrel.lua
+ffsolve improve map --deep --max-window 48 --seconds 3600
+```
+
 ## `verify` — replay a move string
 
 ```
@@ -246,6 +395,28 @@ ffsolve verify <level> --moves S    # an arbitrary move string
 Every solution the solver produces is already verified before it is reported;
 this is for checking one by hand, or for confirming a solution against a
 *different* level (see below).
+
+## `trace` — every model's state after every move
+
+```
+ffsolve trace <level> [--out FILE]                  # the reference solution, move by move
+ffsolve trace <level> --moves S | --from FILE.lua   # another move string
+ffsolve trace <level> --walks K --length L --seed N # K random walks (blocked moves and deaths included)
+ffsolve trace <level> --distances                   # also each fish's walls-only exit-distance field
+```
+
+JSON lines are the ground truth that `transformer/` (a second, independent
+implementation of the rules: looped transformers with hand-written weights,
+[docs/037](docs/037-2026-12-07-looped-transformer.md)) is checked against:
+
+- a header line;
+- then one line per move with `move`, `ok` and every model's
+  `[x, y, left, alive, out, lost, deathRounds]`;
+- with `--distances`, one line per fish with `RelaxedDistance.ToExit` on the
+  walls-only grid, indexed `(y*w+x)*2+facing`, with -1 for unreachable.
+
+A rejected move is recorded with `"ok":false` and leaves the state unchanged.
+Physics is untouched: the command only drives `Room.ApplyMove`.
 
 ## `smooth` — reorder a solution so it reads like a person's
 
@@ -286,9 +457,17 @@ ffsolve results --rebuild --separator culture   # rewrite it for the local Excel
 
 `improve` writes every round, one level at one window size, stride and bound,
 to **[`docs/window-results.csv`](docs/window-results.csv)** and its workbook
-`window-results.xlsx`. They are kept apart from `results.csv`, which records
-solutions and bounds. A round run again replaces its row. A resumed round
-counts the windows its `--state` file already knew.
+`window-results.xlsx`. Window optimiser results go **only** there: `results.csv`
+records plain A\* runs ([docs/042](docs/042-2026-12-09-estimates-and-a-star-only-results.md)).
+A shorter solution it finds reaches the results table only through `bundled`,
+once it is promoted to `legacy/solution`. A round run again replaces its row. A
+resumed round counts the windows its `--state` file already knew.
+
+An `improve --deep` run searches only the sites, not the whole solution, so it
+writes one row of its own with **stride 0**. Its `window` is the largest window
+it searched, `covered` stays blank, and the note says `deep`. The levels sheet
+counts such a row towards the level's length now, its rounds, nodes and seconds,
+but not towards `covered` or `complete up to`.
 
 | column | |
 | --- | --- |
@@ -311,7 +490,10 @@ log which windows hit their node limit, so they have no `limited` or
 ### The results record
 
 The record is **[`docs/results.csv`](docs/results.csv)**, written by the solver
-itself — one row per level, in the order the game is played, grouped by branch:
+itself — one row per level, in the order the game is played, grouped by branch.
+It records **plain A\* runs only** (`solve`, `solve --all`): `--macro`, `--items`,
+`--layouts` and the window optimiser do not write here
+([docs/042](docs/042-2026-12-09-estimates-and-a-star-only-results.md)).
 
 | column | |
 | --- | --- |
@@ -319,9 +501,10 @@ itself — one row per level, in the order the game is played, grouped by branch
 | `branch` | the game's own section name (`Ship Wrecks`, `Treasure Cave`…) |
 | `best`, `bestAuthor` | the hall of fame (`docs/worldfame.lua`) |
 | `bundled` | the solution shipped in `legacy/solution` |
-| `our` | the shortest we have found |
+| `our` | the shortest A\* has found |
 | `width`, `height`, `items` | room size, and models excluding fish and fixed scenery |
 | `proven` … `recorded` | the run: method, bound, expanded, stored, seconds, status |
+| `growth`, `bytesPerState` | unsolved runs since 2026-12-09: how many times the expansion count grew per +1 of the bound near the end of the run (`1.10` = 10 % more per move), and the search's own bytes per stored state |
 
 Only the run columns are recorded data — everything else is recomputed from the
 levels and the hall of fame on every write, so the table cannot drift, and
@@ -333,8 +516,22 @@ table as an Excel workbook: counts as numbers with thousands separators, seconds
 with one decimal, `recorded` as a real date, a frozen bold header row, an
 AutoFilter on every column for sorting and filtering, and fitted column widths.
 Its `bound %` column gives the proven bound as a share of the shortest known
-solution (the hall of fame's or ours), so sorting by it shows which unproven
-levels are closest to a proof.
+solution (hall of fame, bundled or ours, whichever is shortest), so sorting by it
+shows which unproven levels are closest to a proof.
+
+**`time`** and **`memory`** show what A\* took on a solved level: the run's time, and
+its stored states × bytes per state. On a proven level they are green. A solved run
+from before 2026-12-09 recorded no bytes per state, so its memory stays blank until
+the level is run again. On an unsolved level they show, marked `~`, an estimate of
+what reaching that shortest known solution would take, at which point A\* either
+proves the solution optimal or finds a shorter one. Both carry the last run's `growth` on from its bound:
+`ratio = growth^(shortest − bound)`. Memory is `stored × ratio × bytesPerState`, and
+time is `seconds × ratio` at the run's average rate. The rate falls as the table
+grows (steel: 649k/s down to 442k/s), so read the time as a lower bound. Growth
+changes from layer to layer, so read both as orders of magnitude, e.g. steel
+`~41 min` / `~59 GB`. They stay blank where the level is proven, where the run has no
+`growth` (runs before 2026-12-09, or too short to measure), and where the bound
+already reaches the target. A finished `solve` that did not solve prints its growth.
 It is a view only — the CSV stays the record that is read back and merged, and
 what diffs in git — so editing the workbook changes nothing. Its bytes depend only
 on the table, so it changes in a commit only when the results do. If it is open in
@@ -441,13 +638,13 @@ The editor writes an ordinary level JSON, so **a modified level is just another
 level name**:
 
 ```
-ffsolve solve corals-simple --seconds 600
+ffsolve solve hanoi-simple --seconds 600
 ```
 
 If you saved it outside `solver/levels`, point the solver at that directory:
 
 ```
-ffsolve solve corals-simple --levels D:\experiments\levels
+ffsolve solve my-level --levels D:\experiments\levels
 ```
 
 Modified levels are deliberately *not* added to `levels/index.json`, so `--all`
@@ -458,8 +655,8 @@ against the modified room, which says whether you are still looking at the same
 puzzle:
 
 ```
-level      stairs-simple (40x30)
-source     'stairs' - its 163-move solution still solves this room, so the edit
+level      hanoi-simple (57x21)
+source     'hanoi' - its 432-move solution still solves this room, so the edit
            kept the original path (and that is an upper bound)
 ```
 
@@ -534,11 +731,89 @@ actual engine after every edit, so it shows the live **mobile-model count** and
 reports overlapping models exactly as the solver would reject them. Watching
 "mobile 7 → 5" is watching the search space shrink.
 
+## Live view (`ffedit --watch`)
+
+`ffedit --watch` is the window behind [`solve --view`](#--view); ffsolve starts it
+and talks to it over its stdin/stdout (`ViewProtocol` JSON lines: `hello`, `tick`,
+`done` in; `pause`, `resume`, `step` out). Started by hand it has no solver and
+just says so. It is read-only:
+
+- **board** of the shown node, in one of two modes (**P**):
+  - *pictures* (the default when available): the game's own art - the room
+    background and each model's picture at its cell (a fish at rest facing its
+    way, a skeleton if dead), items the reduction froze under a light tint and
+    hatch; a model with no picture is drawn as a square;
+  - *squares*: fish in their colours with an eye on the side they face, dead fish
+    grey, items the reduction froze dimmed and hatched;
+
+  in both, out/lost models are left off and cells whose occupant changed since
+  the previously shown board are outlined in yellow;
+- **stats**: elapsed, f bound, the node's g / h / g+h, expanded, stored, rate,
+  memory, run state, ticks received, plus the best node's g/h; the last 80 moves of
+  the node's path with its length; after `done`, the result (or "solver
+  disconnected" if the pipe closed first). The window stays open either way.
+
+| key | button | does |
+| --- | --- | --- |
+| **Space** | Pause / Resume | pauses at the next snapshot, or resumes |
+| **S** | Step | while paused: run to the next snapshot, pause again |
+| **B** | Showing: current / best | node being expanded ↔ best so far (lowest h) |
+| **C** | Copy moves | the shown node's whole move string to the clipboard |
+| **P** | Pictures / Squares | the game's pictures ↔ coloured squares |
+
+If the window falls behind, it draws only the newest snapshot.
+
+The pictures come from `levels/images.json`, which `scripts\export-levels.ps1`
+writes next to the levels (cell size, and per level its background and each
+model's picture paths, relative to `legacy/`), with the PNGs read from `legacy/`
+itself. A simplified level borrows its source level's pictures for the models it
+left unchanged. Without an entry for the level, or without `legacy/`, the window
+draws squares and the status bar says why.
+
+# Agent harness (`ffgame`)
+
+`ffgame` lets an AI agent, or a person, play a level move by move through a text CLI. It
+is stateless: every call loads the session folder (`--session`, else `FFGAME_SESSION`,
+else `./.ffgame`), replays the moves on the real physics, runs one command and saves. The
+background and design are in [docs/038](docs/038-2026-12-07-agent-harness.md).
+
+```
+ffgame new wc --track macro      # raw = moves only | macro = + goto/reach/push/exit | full = + search/solve
+ffgame new lift-light-lid        # a scenario (ffgame levels lists them), or any .json / .lvl file
+ffgame rules                     # the rules, written for an agent
+ffgame help                      # the commands of this session's track
+ffgame state                     # labelled map, objects, goals
+ffgame move R3u2                 # a number repeats the letter; stops at the first blocked move
+ffgame push b right --fish big   # macro: swim to b and push it, all or nothing
+ffgame search a.x=12 big.in      # full: shortest moves to a sub-goal, or proof there are none
+ffgame solve                     # full: A* from the current position, replay-verified
+ffgame undo 2 | checkpoint save x | simulate dD | note "..." | report --json | export
+```
+
+Once a level is solved, `solution.lua` is written to the session folder, and `report`
+scores efficiency against the best known solution. `--anonymous` hides the level name.
+The item scenarios in `solver/scenarios` ([docs/039](docs/039-2026-12-07-item-scenarios.md))
+play like levels: their proven optimum is the reference, and the lesson is shown once
+the room is solved, as a warm-up before real levels.
+
+To run an agent, `scripts\play-agent.ps1 -Level wc -Track macro [-Anonymous] [-Model ...]`
+builds `ffgame` and creates `solver/runs/<stamp>-<level>-<track>/` (git-ignored). It then
+runs `claude -p` with the prompt from `src/FishFillets.Harness/agent-prompt.md`, allowing only
+`Bash(ffgame:*)`; this works on a Claude Pro/Max plan, with no API key. It collects
+`transcript.txt` and `report.json` and appends a line to `solver/runs/results.csv`. On the
+full track the solver tools get at most `-SolverMaxSeconds` (default 60) per call and
+`-SolverBudget` (default 600) per run; `ffgame new --solver-max S --solver-budget S` sets
+the same limits by hand (none by default). `log.jsonl` records each command's run time
+(`ms`), so `report` splits the elapsed time into the agent's own time and the commands'
+(solver included) ([docs/040](docs/040-2026-12-08-harness-time-budget.md)).
+`-Agent none` only prepares the folder, for playing by hand or with another agent CLI
+(set `FFGAME_SESSION` to the run's `.ffgame` folder; the script prints the line).
+
 # Tests
 
 `scripts\build-solver.ps1` runs the regression suite (`dotnet test` with
-`--filter "TestCategory!=KnownBug"`) — ~580 tests, a few seconds. Run it after
-any change to `FishFillets.Physics` or `FishFillets.Search`. It covers six things (see
+`--filter "TestCategory!=KnownBug"`) — ~1,660 tests, under a minute. Run it after
+any change to `FishFillets.Physics` or `FishFillets.Search`. It covers these things (see
 [`docs/002`](docs/002-2026-08-14-test-project.md), [`docs/004`](docs/004-2026-08-14-from-scratch-solver.md)):
 
 - **the corpus**, one case per level: all 81 recorded solutions must replay to
@@ -560,6 +835,12 @@ any change to `FishFillets.Physics` or `FishFillets.Search`. It covers six thing
   (`Micro/micro-baseline.csv`, which also pins the exact effort on six proven
   corpus levels) that fails on regressions. Accept deliberate changes with
   `$env:UPDATE_BASELINE=1` and commit the CSV diff.
+- **item scenarios** (`solver/scenarios/*.lvl`,
+  [`docs/039`](docs/039-2026-12-07-item-scenarios.md)): one 10-20-move room per
+  classic item situation (pushing, lifting, dropping, propping, handing over), each
+  with a `# lesson:` and `# trap:` lines (`<moves> -> dead|lost|blocked`). The oracle
+  confirms the optimum and that every trap fails the way it says, and the default
+  A* must match the optimum. They are not in the solver matrix or the baseline.
 - **the physics fingerprint** (`Micro/physics-digest.csv`,
   [`docs/017`](docs/017-2026-11-13-regression-suite-phase-2.md)): a seeded
   6,000-move random walk per level, off any solution path, hashed - any change to
@@ -581,8 +862,11 @@ those. When a fix turns its rows green, delete the level's `known-bug:` entry.
 
 `solver/levels/*.json` is generated from the game's own Lua by the browser port's
 loader, and checked in so this project builds from a clean clone with no web
-toolchain. Regenerate it (needs Node and a working `web/` setup) only if level
-content changes:
+toolchain. Next to the levels the export writes `images.json`, the picture paths of
+every level, which only the [live view](#live-view-ffedit---watch) reads; the solver
+ignores it.
+Regenerate both (needs Node and a working `web/` setup) only if level content
+changes:
 
 ```
 scripts\export-levels.ps1        # from the repo root

@@ -340,6 +340,7 @@ export class ModelAnimator {
     const offset = MOVE_OFFSETS[model.action];
     this.moveDx = offset ? offset.dx : 0;
     this.moveDy = offset ? offset.dy : 0;
+    const sideChanged = model.isLeft !== this.lastIsLeft;
     this.lastIsLeft = model.isLeft;
 
     if (!this.isFish) {
@@ -374,6 +375,12 @@ export class ModelAnimator {
     if (body.name !== this.bodyAnim) {
       this.bodyAnim = body.name;
       this.bodyPhase = body.phase ?? 0;
+      this.applyBodyTexture();
+    } else if (sideChanged) {
+      // Same anim, other side: a held pose (busy "turn") is not redrawn by
+      // advanceBody(), so a fish that turned while busy kept the old side's
+      // picture (windoze's extra couple in replay). The original draws the
+      // current side on every frame.
       this.applyBodyTexture();
     }
     this.bodyRunning = body.running;

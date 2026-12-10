@@ -1,0 +1,15 @@
+# expect: 10
+# tags:   handover, heavy, support, order, death, two-fish
+# lesson: Steel resting on both fish: the big fish must keep holding it until the small fish is out from under. The small fish alone cannot carry steel.
+# trap:   RRR R -> dead       (the big fish swims away; the bar rests on the small fish alone)
+# why:    a steel bar lies across both fish. The small fish leaves first
+#         (down and out on the left); then the big fish can let the bar drop.
+# s: fish_small <
+# b: fish_big >
+# H: item_heavy
+XXXXXXXXXXXXXXXX
+X..............X
+X.HHHHHHH......X
+X.sssbbbb.......
+.....bbbb.......
+XXXXXXXXXXXXXXXX

@@ -1,0 +1,22 @@
+# expect: 18
+# tags:   lift, carry, stack, heavy, death
+# lesson: The small fish can lift a whole stack of light items - their weights do not add up - but not a stack with steel in it.
+# trap:   ulllll u u -> blocked   (the left lid carries a steel block)
+# trap:   urruuu d -> dead        (down with the stack on its back)
+# why:    two holes, each under a lid with something on top. The near, left
+#         one holds steel, so the small fish cannot lift it; the right one is
+#         a light lid with a light block on it, which it lifts together.
+# s: fish_small <
+# a: item_light
+# H: item_heavy
+# b: item_light
+# c: item_light
+XXXXXXXXXXXXXX
+X............X
+X.............
+X..H.....c...X
+X.aaaaa.bbbbbX
+XX...XXX...XXX
+X............X
+X......sss...X
+XXXXXXXXXXXXXX

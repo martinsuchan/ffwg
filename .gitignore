@@ -427,3 +427,6 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# ffgame agent runs (scripts/play-agent.ps1, solver/docs/038)
+solver/runs/

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 
 using FishFillets.Cli;
 using FishFillets.Physics;
@@ -53,6 +54,7 @@ try
         "verify" => Verify(corpus, argv),
         "smooth" => Smooth(corpus, argv),
         "info" => Info(corpus, argv),
+        "trace" => Trace(corpus, argv),
         "bench" => Bench(corpus, argv),
         "improve" => Improve(corpus, argv),
         "ladder" => Ladder(corpus, argv),
@@ -85,7 +87,14 @@ static void PrintUsage()
 
         SOLVE
           ffsolve solve <level>             A*; provably shortest at weight 1
-                    [--seconds N] [--nodes N] (default 20,000,000)
+                    [--seconds N]
+                    [--memory auto|max|off|GB] (auto)  run until memory runs
+                                   out: auto = 3/4 of the free RAM, leaving a
+                                   floor for other work; max = a PC left to the
+                                   solver - down to ~1 GB free, stops when
+                                   paging starts; GB = that budget; off = the
+                                   old 20,000,000-node default (docs/041)
+                    [--nodes N]    an extra node limit (0 = none)
                     [--weight W]   >1 = faster, no optimality proof
                     [--threads N]  parallel expansion (default: all cores;
                                    same answer and counts as 1 at weight 1)
@@ -106,11 +115,20 @@ static void PrintUsage()
                                    a fish's way out (docs/013). Guides far better
                                    on item-heavy rooms; gives up "shortest". ~5
                     [--out FILE] [--progress SECONDS] [--quiet] [--no-record]
+                    [--view]       watch the search live in a window (ffedit):
+                                   the node being expanded and the best so far
+                                   (smallest h), pause/step; plain A* only
+                    [--view-seconds N] (1)  time between snapshots
+                    [--viewer PATH]  the viewer exe (default: ffedit.exe next
+                                   to ffsolve, else the editor's build output)
           ffsolve solve --all               every level with a reference solution
           ffsolve solve --levels-list a,b,c just these
                     [--parallel N] (default min(cores,4) - memory binds first)
                     [--threads N]  per level (default 1 - levels run side by side)
                     [--seconds N] (default 60) [--nodes N] [--out-dir DIR]
+                    [--memory auto|max|off|GB]  as above, one budget shared by
+                                   the levels; when it runs out the level
+                                   holding the most stops, the rest go on
 
         IMPROVE
           ffsolve improve <level>           shorten a known solution by re-solving
@@ -133,8 +151,17 @@ static void PrintUsage()
                                    stops only its own start - the next sizes
                                    skip that start and go on with the others,
                                    until every start is stopped (docs/030)
-                    [--window-seconds N] [--window-memory GB]  per-window
-                                   limits, as --nodes (0 = no node limit)
+                    [--symbols S]  only windows where just these fish move,
+                                   searched with only these moves (windoze:
+                                   udlrUDLR skips the bonus window, docs/034)
+                    [--atomic S --atomic-touch P:T]  the one stretch of moves
+                                   in S is kept whole, as one move a window may
+                                   move: it starts where fish model P's blocked
+                                   push touches model T (windoze: --atomic
+                                   wxyzWXYZ --atomic-touch 11:4, docs/035)
+                    [--window-seconds N] [--window-memory GB|auto]  per-window
+                                   limits, as --nodes (0 = no node limit); auto =
+                                   3/4 of the free memory, split per thread
                     [--order sequential|spread] (sequential)  from the start
                                    of the solution; or spread: the first
                                    windows at 1/(t+1), 2/(t+1)... of it, then
@@ -155,6 +182,25 @@ static void PrintUsage()
                                    bound reached, nodes, stored states, seconds
                     [--moves S] [--out FILE] (rewritten after every pass that
                                    shortens the solution) [--quiet] [--no-record]
+          ffsolve improve <level> --deep    windows only around the sites where the
+                                            solution differs from the game's
+                                            original (docs/032), each site centred
+                                            and padded; nearby sites merge;
+                                            each site climbs on its own and a
+                                            free thread takes the shortest window
+                    [--pad N] (0)  moves on each side of a site at first
+                    [--grow N] (4) a site's pad grows by N/2 per side after a
+                                   window that finds nothing; a splice starts
+                                   every site over
+                    [--sites a-b,c-d]  these spans of the starting solution
+                                   instead of the diff
+                    [--reference FILE.lua]  diff against this (default
+                                   legacy/solution/old/<level>.lua)
+                    [--max-window N]  a site whose window would grow past it,
+                                   or past one that hit a limit, stops growing
+                    defaults: --threads 2, --nodes 0, --window-memory auto
+                                   (3/4 of the free memory, split per thread);
+                                   not added to window-results.csv
 
         INSPECT
           ffsolve results [--unsolved]      what has been solved, and how close
@@ -177,6 +223,15 @@ static void PrintUsage()
                                             solution replaced; --write puts the
                                             result in legacy/solution and
                                             solver/solutions
+          ffsolve trace <level>             every model's state after every move, as
+                                            JSON lines - the ground truth the
+                                            transformer/ tree is checked against
+                    [--moves S | --from FILE.lua]  (default legacy/solution)
+                    [--walks K --length L] (0, 200)  K random walks instead,
+                                   blocked moves and deaths included
+                    [--seed N] (1) [--distances]  also the walls-only exit
+                                   distance field of every fish
+                    [--out FILE]   (default stdout)
           ffsolve reduce <level> | --all    models the analysis proves immobile
           ffsolve info <level>              size, models, goals, branching factor
           ffsolve ladder <level>            experiment (docs/030): per start, the
@@ -282,6 +337,135 @@ static int Verify(Corpus corpus, string[] argv)
     return failed == 0 ? 0 : 1;
 }
 
+// ------------------------------------------------------------------- trace --
+
+// Ground truth for the transformer/ tree (solver/docs/037): the state of every
+// model after every move, so another implementation of the rules can be
+// compared move by move. One JSON object per line:
+//   {"level":..,"width":..,"height":..,"models":[{"kind","x","y"},..]}   header
+//   {"walk":w,"i":k,"move":"r","ok":true,"s":[[x,y,left,alive,out,lost,deathRounds],..]}
+//   {"distances":model,"w":..,"h":..,"d":[..]}   with --distances, index (y*w+x)*2+facing
+// Step i=0 of each walk is the settled start (move ""). A rejected move leaves
+// the room unchanged and is still recorded, with "ok":false.
+static int Trace(Corpus corpus, string[] argv)
+{
+    string? moves = TakeOption(argv, "--moves");
+    string? from = TakeOption(argv, "--from");
+    string? outPath = TakeOption(argv, "--out");
+    int walks = int.Parse(TakeOption(argv, "--walks") ?? "0", CultureInfo.InvariantCulture);
+    int length = int.Parse(TakeOption(argv, "--length") ?? "200", CultureInfo.InvariantCulture);
+    int seed = int.Parse(TakeOption(argv, "--seed") ?? "1", CultureInfo.InvariantCulture);
+    bool distances = argv.Contains("--distances");
+    if (argv.Length < 2 || argv[1].StartsWith("--", StringComparison.Ordinal))
+    {
+        Console.Error.WriteLine("trace needs a level name");
+        return 2;
+    }
+
+    string name = argv[1];
+    Level level = corpus.LoadLevel(name);
+    var room = new Room(level);
+    var inv = CultureInfo.InvariantCulture;
+
+    using TextWriter writer = outPath is null ? Console.Out : new StreamWriter(outPath);
+    var sb = new System.Text.StringBuilder();
+    sb.Append(inv, $"{{\"level\":\"{name}\",\"width\":{level.Width},\"height\":{level.Height},\"models\":[");
+    for (int i = 0; i < level.ModelCount; i++)
+    {
+        ModelDef def = level.Models[i];
+        sb.Append(inv, $"{(i > 0 ? "," : "")}{{\"kind\":\"{def.Kind}\",\"x\":{def.X},\"y\":{def.Y}}}");
+    }
+
+    sb.Append("]}");
+    writer.WriteLine(sb.ToString());
+
+    void WriteStep(int walk, int step, string move, bool ok)
+    {
+        sb.Clear();
+        sb.Append(inv, $"{{\"walk\":{walk},\"i\":{step},\"move\":\"{move}\",\"ok\":{(ok ? "true" : "false")},\"s\":[");
+        for (int i = 0; i < room.ModelCount; i++)
+        {
+            ref readonly ModelState m = ref room.State(i);
+            sb.Append(inv,
+                $"{(i > 0 ? "," : "")}[{m.X},{m.Y},{(m.IsLeft ? 1 : 0)},{(m.IsAlive ? 1 : 0)},{(m.IsOut ? 1 : 0)},{(m.IsLost ? 1 : 0)},{m.DeathRoundsLeft}]");
+        }
+
+        sb.Append("]}");
+        writer.WriteLine(sb.ToString());
+    }
+
+    if (walks > 0)
+    {
+        var rng = new Random(seed);
+        Span<char> symbols = stackalloc char[room.MoveSymbolCount];
+        room.GetMoveSymbols(symbols, out int symbolCount);
+        for (int w = 0; w < walks; w++)
+        {
+            room.Reset();
+            WriteStep(w, 0, "", true);
+            for (int k = 1; k <= length; k++)
+            {
+                char c = symbols[rng.Next(symbolCount)];
+                bool ok = room.ApplyMove(c);
+                WriteStep(w, k, c.ToString(), ok);
+                if (room.IsSolved())
+                {
+                    break;
+                }
+            }
+        }
+    }
+    else
+    {
+        string? input = moves;
+        if (input is null && from is not null)
+        {
+            input = ReadSavedMoves(File.ReadAllText(from)) ?? throw new InvalidDataException($"{from}: no saved_moves");
+        }
+
+        if (input is null && !corpus.TryReadSolution(name, out input))
+        {
+            Console.Error.WriteLine($"{name}: no solution - pass --moves or --from");
+            return 2;
+        }
+
+        room.Reset();
+        WriteStep(0, 0, "", true);
+        for (int k = 0; k < input.Length; k++)
+        {
+            bool ok = room.ApplyMove(input[k]);
+            WriteStep(0, k + 1, input[k].ToString(), ok);
+        }
+    }
+
+    if (distances)
+    {
+        bool[] walls = RelaxedDistance.BuildWallGrid(level);
+        foreach (UnitDef unit in level.Units)
+        {
+            RelaxedDistance field = RelaxedDistance.ToExit(level, unit.Model, walls, freeFall: false);
+            sb.Clear();
+            sb.Append(inv, $"{{\"distances\":{unit.Model},\"w\":{level.Width},\"h\":{level.Height},\"d\":[");
+            for (int y = 0; y < level.Height; y++)
+            {
+                for (int x = 0; x < level.Width; x++)
+                {
+                    for (int f = 0; f < 2; f++)
+                    {
+                        int d = field.At(x, y, f == 0);
+                        sb.Append(inv, $"{((y | x | f) == 0 ? "" : ",")}{(d >= RelaxedDistance.Unreachable ? -1 : d)}");
+                    }
+                }
+            }
+
+            sb.Append("]}");
+            writer.WriteLine(sb.ToString());
+        }
+    }
+
+    return 0;
+}
+
 // -------------------------------------------------------------------- info --
 
 static int Info(Corpus corpus, string[] argv)
@@ -348,6 +532,36 @@ static int Solve(Corpus corpus, string[] argv)
     string? list = TakeOption(argv, "--levels-list");
     bool all = argv.Contains("--all");
 
+    // --view-seconds and --viewer imply --view. The live view watches one plain
+    // A* search (SolveObserver hooks Solver only), so anything else is refused
+    // up front rather than silently run without a window.
+    string? viewerPath = TakeOption(argv, "--viewer");
+    string? viewSecondsText = TakeOption(argv, "--view-seconds");
+    bool view = argv.Contains("--view") || viewerPath is not null || viewSecondsText is not null;
+    double viewSeconds = 1.0;
+    if (view)
+    {
+        if (all || list is not null)
+        {
+            Console.Error.WriteLine("--view watches a single level's search: not with --all or --levels-list");
+            return 2;
+        }
+
+        if (argv.Contains("--macro") || argv.Contains("--layouts") || argv.Contains("--items"))
+        {
+            Console.Error.WriteLine("--view works with plain A* only: not with --macro, --layouts or --items");
+            return 2;
+        }
+
+        if (viewSecondsText is not null
+            && (!double.TryParse(viewSecondsText, NumberStyles.Float, CultureInfo.InvariantCulture, out viewSeconds)
+                || viewSeconds < 0 || double.IsInfinity(viewSeconds)))
+        {
+            Console.Error.WriteLine($"--view-seconds needs a number of seconds >= 0 (got '{viewSecondsText}')");
+            return 2;
+        }
+    }
+
     if (all || list is not null)
     {
         return SolveBatch(corpus, argv, list);
@@ -361,7 +575,11 @@ static int Solve(Corpus corpus, string[] argv)
 
     string name = argv[1];
     double weight = double.TryParse(TakeOption(argv, "--weight"), out double wt) ? wt : 1.0;
-    long maxNodes = long.TryParse(TakeOption(argv, "--nodes"), out long n) ? n : 20_000_000;
+    if (!ParseMemoryLimit(argv, out MemoryGuard? memory, out long maxNodes))
+    {
+        return 2;
+    }
+
     int seconds = int.TryParse(TakeOption(argv, "--seconds"), out int sec) ? sec : 0;
     string? outPath = TakeOption(argv, "--out");
     bool quiet = argv.Contains("--quiet");
@@ -393,18 +611,40 @@ static int Solve(Corpus corpus, string[] argv)
     ReportOriginalSolution(corpus, raw, level);
     Console.WriteLine($"reduction  {reduction}");
     Console.WriteLine($"search     {(layouts ? "layout table" : items ? "item-moves" : macro ? "macro-moves" : "per-symbol A*")}, " +
-                      $"weight {weight}, node limit {maxNodes:N0}" +
+                      $"weight {weight}, {LimitText(maxNodes, memory)}" +
                       (seconds > 0 ? $", {seconds}s limit" : "") +
                       (method == "astar" && partialOrder != PartialOrderMode.Off ? $", partial-order {partialOrder}" : "") +
                       (workPenalty > 0 ? $", item toll {workPenalty} (not admissible - no shortest proof)" : "") +
                       (detectStuck ? (stuckDistances ? "" : ", no stuck-wall distances") : ", no stuck-item detection") +
                       (mergeIdentical ? "" : ", identical items kept apart"));
+
+    // Plain A* expands in parallel by default (docs/019); same answer and
+    // counts as one thread at weight 1.
+    int threads = int.TryParse(TakeOption(argv, "--threads"), out int th) ? Math.Max(1, th) : Environment.ProcessorCount;
+
+    // The viewer is a convenience: missing or failing, the solve runs on without it.
+    using ViewerLink? viewer = view
+        ? ViewerLink.Start(
+            viewerPath,
+            viewSeconds,
+            ViewProtocol.HelloMessage(
+                name,
+                Path.GetFullPath(corpus.LevelsDir),
+                reduction.MobileModels,
+                $"A*, {threads} thread{(threads == 1 ? "" : "s")}, weight {weight.ToString(CultureInfo.InvariantCulture)}, " +
+                LimitText(maxNodes, memory) +
+                (seconds > 0 ? $", {seconds}s limit" : "") +
+                $", snapshot every {viewSeconds.ToString(CultureInfo.InvariantCulture)}s"),
+            Console.WriteLine)
+        : null;
     Console.WriteLine();
 
     var options = new SolveOptions
     {
+        Observer = viewer?.Observer,
         Weight = weight,
         MaxNodes = maxNodes,
+        Memory = memory,
         TimeLimit = seconds > 0 ? TimeSpan.FromSeconds(seconds) : null,
         Progress = quiet ? null : Console.WriteLine,
         ProgressSeconds = double.TryParse(TakeOption(argv, "--progress"), out double ps) ? ps : 1.0,
@@ -414,23 +654,34 @@ static int Solve(Corpus corpus, string[] argv)
         StuckDistances = stuckDistances,
         MergeIdenticalItems = mergeIdentical,
         SkipReversals = skipReversals,
-        // Plain A* expands in parallel by default (docs/019); same answer and
-        // counts as one thread at weight 1.
-        Threads = int.TryParse(TakeOption(argv, "--threads"), out int th) ? Math.Max(1, th) : Environment.ProcessorCount,
+        Threads = threads,
     };
 
     LayoutSolver? layoutSolver = layouts ? new LayoutSolver(level, reduction) : null;
+    Solver? astar = method == "astar" ? new Solver(level, reduction) : null;
     SolveResult result = layoutSolver is not null
         ? layoutSolver.Solve(options)
         : items
             ? new ItemSolver(level, reduction).Solve(options)
             : macro
                 ? new MacroSolver(level, reduction).Solve(options)
-                : new Solver(level, reduction).Solve(options);
+                : astar!.Solve(options);
+
+    // Solved or stopped by a limit, the window shows how it ended (and stays open).
+    viewer?.Finish(ViewProtocol.DoneMessage(result));
 
     Console.WriteLine(
         $"{result.Status}: expanded {result.Expanded:N0}, stored {result.StatesStored:N0}, " +
         $"f={result.DeepestF}, {result.Elapsed.TotalSeconds:F1} s");
+    if (astar is not null && !result.Solved)
+    {
+        // What results.xlsx extrapolates its estimates from (solver/docs/042).
+        double growth = astar.Growth;
+        Console.WriteLine(
+            growth > 0
+                ? $"growth     x{growth.ToString("F4", CultureInfo.InvariantCulture)} expansions per +1 of f near the end of the run"
+                : "growth     unknown (the run was too short to measure it)");
+    }
 
     if (layoutSolver is not null)
     {
@@ -444,9 +695,18 @@ static int Solve(Corpus corpus, string[] argv)
             (layoutSolver.LastRejectReason is { } why ? $"; last reject: {why}" : ""));
     }
 
+    // results.csv records plain A* only (solver/docs/042): the other searches
+    // are finders whose bound is no proof, and their answers live elsewhere.
     if (!argv.Contains("--no-record"))
     {
-        Record(corpus, name, ToRecord(result, method != "astar", method));
+        if (astar is not null)
+        {
+            Record(corpus, name, ToRecord(result, approximate: false, solver: astar));
+        }
+        else
+        {
+            Console.WriteLine($"not recorded: results.csv holds plain A* runs only (this was {method})");
+        }
     }
 
     if (!result.Solved)
@@ -477,7 +737,7 @@ static int Solve(Corpus corpus, string[] argv)
                 : $"source     DOES NOT solve '{origin}' ({onOriginal.Error ?? "played out unsolved"}) - " +
                   "this answer is only valid for the simplified room");
 
-        if (onOriginal.Solved && !argv.Contains("--no-record"))
+        if (onOriginal.Solved && astar is not null && !argv.Contains("--no-record"))
         {
             // A solution that replays on the real level IS a solution to the real
             // level, so it belongs on that row - otherwise the work hides under a
@@ -586,7 +846,11 @@ static void ReportOriginalSolution(Corpus corpus, LevelJson raw, Level level)
 static int SolveBatch(Corpus corpus, string[] argv, string? list)
 {
     double weight = double.TryParse(TakeOption(argv, "--weight"), out double wt) ? wt : 1.0;
-    long maxNodes = long.TryParse(TakeOption(argv, "--nodes"), out long n) ? n : 20_000_000;
+    if (!ParseMemoryLimit(argv, out MemoryGuard? memory, out long maxNodes))
+    {
+        return 2;
+    }
+
     int seconds = int.TryParse(TakeOption(argv, "--seconds"), out int sec) ? sec : 60;
     int workPenalty = int.TryParse(TakeOption(argv, "--work"), out int wp) ? wp : 0;
     bool detectStuck = !argv.Contains("--no-stuck");
@@ -613,7 +877,7 @@ static int SolveBatch(Corpus corpus, string[] argv, string? list)
 
     Console.WriteLine(
         $"solving {levels.Count} level(s), {parallel} at a time " +
-        $"(weight {weight}, {maxNodes:N0} nodes, {seconds}s each, progress every {progressSeconds:F0}s" +
+        $"(weight {weight}, {LimitText(maxNodes, memory)}, {seconds}s each, progress every {progressSeconds:F0}s" +
         (workPenalty > 0 ? $", item toll {workPenalty}" : "") + ")");
     Console.WriteLine();
 
@@ -636,6 +900,7 @@ static int SolveBatch(Corpus corpus, string[] argv, string? list)
             {
                 Weight = weight,
                 MaxNodes = maxNodes,
+                Memory = memory,
                 WorkPenalty = workPenalty,
                 DetectStuck = detectStuck,
                 StuckDistances = stuckDistances,
@@ -656,7 +921,7 @@ static int SolveBatch(Corpus corpus, string[] argv, string? list)
                     },
             });
 
-            record = ToRecord(result, approximate: false);
+            record = ToRecord(result, approximate: false, solver: solver);
 
             if (!result.Solved)
             {
@@ -702,6 +967,13 @@ static int SolveBatch(Corpus corpus, string[] argv, string? list)
             line = $"{name,-14} {"ERR",6}  {ex.Message}";
         }
 
+        // Under a shared memory budget, hand a finished level's memory back at
+        // once, so the guard's next reading sees it free (solver/docs/041).
+        if (memory is not null)
+        {
+            GC.Collect();
+        }
+
         lock (consoleLock)
         {
             // Saved as each level lands rather than once at the end: a long batch
@@ -739,8 +1011,11 @@ static int SolveBatch(Corpus corpus, string[] argv, string? list)
 /// Turns one search into a record entry. <paramref name="approximate"/> covers
 /// the decomposed searches, whose expansions are knowingly incomplete.
 /// </summary>
-static LevelResult ToRecord(SolveResult result, bool approximate, string method = "macro") => new()
+static LevelResult ToRecord(SolveResult result, bool approximate, string method = "macro", Solver? solver = null) => new()
 {
+    // Growth only matters where there is still a bound to extrapolate from.
+    Growth = solver is null || result.Solved ? 0 : Math.Round(solver.Growth, 4),
+    BytesPerState = solver is null || result.StatesStored == 0 ? 0 : Math.Round((double)solver.MemoryBytes / result.StatesStored, 1),
     Moves = result.Moves?.Length ?? 0,
     Proven = result.Solved && result.Optimal && !approximate,
     Method = approximate ? method : "astar",
@@ -1054,15 +1329,31 @@ static int Improve(Corpus corpus, string[] argv)
 
     var inv = System.Globalization.CultureInfo.InvariantCulture;
     string name = argv[1];
+
+    // --deep (solver/docs/032) searches only around the sites where the solution
+    // already differs from the game's original, as big as memory allows: by
+    // default 2 threads, no node limit, and the memory left free split between them.
+    bool deep = argv.Contains("--deep");
     int window = int.TryParse(TakeOption(argv, "--window"), out int w) ? w : 16;
     string? strideText = TakeOption(argv, "--stride");
-    long nodeLimit = long.TryParse(TakeOption(argv, "--nodes"), out long n) ? (n <= 0 ? long.MaxValue : n) : 2_000_000;
-    int threads = int.TryParse(TakeOption(argv, "--threads"), out int th) ? Math.Max(1, th) : Environment.ProcessorCount;
+    long nodeLimit = long.TryParse(TakeOption(argv, "--nodes"), out long n) ? (n <= 0 ? long.MaxValue : n) : deep ? long.MaxValue : 2_000_000;
+    int threads = int.TryParse(TakeOption(argv, "--threads"), out int th) ? Math.Max(1, th) : deep ? 2 : Environment.ProcessorCount;
     int seconds = int.TryParse(TakeOption(argv, "--seconds"), out int sec) ? sec : 0;
     int windowSeconds = int.TryParse(TakeOption(argv, "--window-seconds"), out int wsec) ? Math.Max(0, wsec) : 0;
-    double windowGb = double.TryParse(TakeOption(argv, "--window-memory"), System.Globalization.NumberStyles.Float, inv, out double gb) ? gb : 0;
+    string? windowMemoryText = TakeOption(argv, "--window-memory");
+    double windowGb = double.TryParse(windowMemoryText, System.Globalization.NumberStyles.Float, inv, out double gb) ? gb : 0;
+    bool autoMemory = windowMemoryText == "auto" || (deep && windowMemoryText is null);
+    if (autoMemory)
+    {
+        // What is free now, less a quarter for the rest of the machine, per worker.
+        windowGb = 0.75 * MemoryStatus.AvailablePhysicalBytes() / threads / (1024.0 * 1024 * 1024);
+    }
+
     long windowBytes = windowGb > 0 ? (long)(windowGb * 1024 * 1024 * 1024) : long.MaxValue;
-    int grow = int.TryParse(TakeOption(argv, "--grow"), out int g) ? Math.Max(0, g) : 0;
+    int grow = int.TryParse(TakeOption(argv, "--grow"), out int g) ? Math.Max(0, g) : deep ? 4 : 0;
+    int pad0 = int.TryParse(TakeOption(argv, "--pad"), out int pd) ? Math.Max(0, pd) : 0;
+    string? sitesText = TakeOption(argv, "--sites");
+    string? referenceFile = TakeOption(argv, "--reference");
 
     // Growing by N, a stride of N loses nothing: every window of the last size
     // lies inside a window of this size that starts on the stride, so each
@@ -1077,9 +1368,41 @@ static int Improve(Corpus corpus, string[] argv)
     string? windowLog = TakeOption(argv, "--window-log");
     string? statePath = TakeOption(argv, "--state");
     bool resume = argv.Contains("--resume");
-    bool recordWindows = !argv.Contains("--no-window-record");
+    // A deep run covers only parts of the solution; window-results.csv's columns
+    // assume a round covers all of it. The window log holds every deep window.
+    bool recordWindows = !deep && !argv.Contains("--no-window-record");
     bool quiet = argv.Contains("--quiet");
-    bool perStart = grow > 0 && argv.Contains("--grow-per-start");
+    bool perStart = !deep && grow > 0 && argv.Contains("--grow-per-start");
+    // --symbols: windows only where these fish alone move, searched with only
+    // their moves (windoze: udlrUDLR leaves the bonus window's part alone).
+    string? onlySymbols = TakeOption(argv, "--symbols");
+    if (onlySymbols is not null && deep)
+    {
+        Console.Error.WriteLine("--symbols does not combine with --deep");
+        return 2;
+    }
+
+    // --atomic: the one stretch of moves using only these symbols is played as
+    // one move, started by a blocked push of fish model P touching model T
+    // (windoze: the extra couple's part, after the big fish bumps the window).
+    string? atomicSymbols = TakeOption(argv, "--atomic");
+    string? atomicTouch = TakeOption(argv, "--atomic-touch");
+    int atomicPusher = -1, atomicTouched = -1;
+    if (atomicSymbols is not null || atomicTouch is not null)
+    {
+        string[] parts = (atomicTouch ?? "").Split(':');
+        if (deep || atomicSymbols is not { Length: > 0 } || parts.Length != 2
+            || !int.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out atomicPusher)
+            || !int.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out atomicTouched))
+        {
+            Console.Error.WriteLine("--atomic S needs --atomic-touch P:T (model numbers), and does not combine with --deep");
+            return 2;
+        }
+    }
+
+    // Windows-results rows assume a round covers the whole solution as plain
+    // windows; --symbols covers only part of it, --atomic counts a block as one.
+    recordWindows &= onlySymbols is null && atomicSymbols is null;
     var policy = new GrowPolicy();
 
     WindowOrder order;
@@ -1121,17 +1444,141 @@ static int Improve(Corpus corpus, string[] argv)
         return 2;
     }
 
-    Console.WriteLine(
-        $"{name}: {moves.Length} moves (from {source}), window {window}" + (grow > 0 ? $" growing by {grow}" + (maxWindow < int.MaxValue ? $" up to {maxWindow}" : "") : "")
-        + $", stride {stride}, {order.ToString().ToLowerInvariant()} order, {heuristicText} bound, {threads} thread(s)"
-        + (nodeLimit < long.MaxValue ? $", {nodeLimit:N0} nodes" : "")
-        + (windowSeconds > 0 ? $", {windowSeconds} s" : "")
-        + (windowBytes < long.MaxValue ? $", {windowGb.ToString("0.##", inv)} GB" : "")
-        + (nodeLimit < long.MaxValue || windowSeconds > 0 || windowBytes < long.MaxValue ? " per window" : "")
-        + (seconds > 0 ? $", {seconds} s in all" : "")
-        + (mergeIdentical ? "" : ", identical items kept apart")
-        + (skipReversals ? "" : ", no reversal skip")
-        + (perStart ? ", each start grows until it hits a limit" : ""));
+    if (onlySymbols is not null)
+    {
+        var probe = new Room(level);
+        Span<char> levelSymbols = stackalloc char[probe.MoveSymbolCount];
+        probe.GetMoveSymbols(levelSymbols, out int symbolCount);
+        string ofLevel = new(levelSymbols[..symbolCount]);
+        if (onlySymbols.Length == 0 || onlySymbols.Any(c => !ofLevel.Contains(c)))
+        {
+            Console.Error.WriteLine($"--symbols must be move symbols of {name} ({ofLevel}), got '{onlySymbols}'");
+            return 2;
+        }
+    }
+
+    AtomicBlock? atomic = null;
+    if (atomicSymbols is not null)
+    {
+        // The block: the one maximal run of moves in these symbols.
+        var runs = new List<(int Start, int Length)>();
+        for (int i = 0; i < moves.Length; i++)
+        {
+            if (atomicSymbols.Contains(moves[i]) && (i == 0 || !atomicSymbols.Contains(moves[i - 1])))
+            {
+                int end = i;
+                while (end < moves.Length && atomicSymbols.Contains(moves[end]))
+                {
+                    end++;
+                }
+
+                runs.Add((i, end - i));
+            }
+        }
+
+        if (runs.Count != 1 || atomicPusher < 0 || atomicPusher >= level.Models.Length || atomicTouched < 0 || atomicTouched >= level.Models.Length)
+        {
+            Console.Error.WriteLine($"--atomic: the solution must hold exactly one stretch of '{atomicSymbols}' moves (it holds {runs.Count}), and P:T must be models of {name}");
+            return 2;
+        }
+
+        atomic = new AtomicBlock(moves.Substring(runs[0].Start, runs[0].Length), '#', atomicPusher, atomicTouched);
+    }
+
+    // --deep: the sites are where this solution differs from the reference (the
+    // game's original by default), or the --sites spans of this starting solution,
+    // which DeepRun.MapSites carries through every splice.
+    string startMoves = moves;
+    string? reference = null;
+    string referenceSource = "";
+    IReadOnlyList<(int Start, int End)>? manualSites = null;
+    int siteCount = 0;
+    if (deep)
+    {
+        if (sitesText is not null)
+        {
+            try
+            {
+                manualSites = DeepRun.ParseSites(sitesText, moves.Length);
+            }
+            catch (FormatException ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return 2;
+            }
+
+            referenceSource = "--sites";
+            siteCount = manualSites.Count;
+        }
+        else
+        {
+            if (referenceFile is not null)
+            {
+                reference = ReadSavedMoves(File.ReadAllText(referenceFile)) ?? throw new InvalidDataException($"{referenceFile}: no saved_moves");
+                referenceSource = referenceFile;
+            }
+            else if (corpus.TryReadOriginalSolution(name, out string originalMoves))
+            {
+                // Without an old/ file this is legacy/solution itself: no sites,
+                // unless --moves or --resume started from something else.
+                reference = originalMoves;
+                referenceSource = File.Exists(Path.Combine(corpus.SolutionsDir, Corpus.OriginalSolutionsFolder, name + ".lua"))
+                    ? $"legacy/solution/{Corpus.OriginalSolutionsFolder}/{name}.lua"
+                    : $"legacy/solution/{name}.lua (no {Corpus.OriginalSolutionsFolder}/ original)";
+            }
+
+            try
+            {
+                siteCount = reference is null ? 0 : SolutionDiff.Sites(level, moves, reference).Count;
+            }
+            catch (ArgumentException ex)
+            {
+                Console.Error.WriteLine($"--deep: {ex.Message} ({(ex.ParamName == "reference" ? referenceSource : source)})");
+                return 2;
+            }
+
+            if (siteCount == 0)
+            {
+                Console.Error.WriteLine(
+                    reference is null
+                        ? $"--deep: {name} has no reference to find sites against (no legacy/solution/{Corpus.OriginalSolutionsFolder}/{name}.lua) - pass --reference FILE.lua or --sites a-b,c-d"
+                        : $"--deep: {name}'s solution plays the same states as {referenceSource}, so there are no sites - pass --sites a-b,c-d (or --reference FILE.lua)");
+                return 2;
+            }
+        }
+    }
+
+    if (deep)
+    {
+        Console.WriteLine(
+            $"{name}: {moves.Length} moves (from {source}), deep: each site from pad {pad0}, growing by {Math.Max(1, grow / 2)} per side"
+            + (maxWindow < int.MaxValue ? $" up to window {maxWindow}" : "")
+            + $", {heuristicText} bound, {threads} thread(s)"
+            + (nodeLimit < long.MaxValue ? $", {nodeLimit:N0} nodes" : ", no node limit")
+            + (windowSeconds > 0 ? $", {windowSeconds} s" : "")
+            + (windowBytes < long.MaxValue ? $", {windowGb.ToString("0.##", inv)} GB" + (autoMemory ? " (auto)" : "") : ", no memory limit")
+            + " per window"
+            + (seconds > 0 ? $", {seconds} s in all" : "")
+            + (mergeIdentical ? "" : ", identical items kept apart")
+            + (skipReversals ? "" : ", no reversal skip")
+            + $"; {siteCount} site(s) " + (manualSites is not null ? "from --sites" : $"against {referenceSource}"));
+    }
+    else
+    {
+        Console.WriteLine(
+            $"{name}: {moves.Length} moves (from {source}), window {window}" + (grow > 0 ? $" growing by {grow}" + (maxWindow < int.MaxValue ? $" up to {maxWindow}" : "") : "")
+            + $", stride {stride}, {order.ToString().ToLowerInvariant()} order, {heuristicText} bound, {threads} thread(s)"
+            + (nodeLimit < long.MaxValue ? $", {nodeLimit:N0} nodes" : "")
+            + (windowSeconds > 0 ? $", {windowSeconds} s" : "")
+            + (windowBytes < long.MaxValue ? $", {windowGb.ToString("0.##", inv)} GB" : "")
+            + (nodeLimit < long.MaxValue || windowSeconds > 0 || windowBytes < long.MaxValue ? " per window" : "")
+            + (seconds > 0 ? $", {seconds} s in all" : "")
+            + (mergeIdentical ? "" : ", identical items kept apart")
+            + (skipReversals ? "" : ", no reversal skip")
+            + (perStart ? ", each start grows until it hits a limit" : "")
+            + (onlySymbols is not null ? $", only windows moving {onlySymbols}" : "")
+            + (atomic is not null ? $", the {atomic.Moves.Length} '{atomicSymbols}' moves kept as one" : ""));
+    }
 
     void Save(string improved)
     {
@@ -1186,15 +1633,34 @@ static int Improve(Corpus corpus, string[] argv)
     }
 
     var logLock = new object();
+
+    // A deep run's one row in window-results.csv (stride 0, solver/docs/042):
+    // its largest window, and how its windows ended.
+    int deepLargest = 0, deepLimited = 0, deepShortcuts = 0;
     int size = window;
     bool limitedAtSize = false;
     var limitedWindows = new List<string>(); // this size's windows stopped by a per-window limit
     var outcomes = new Dictionary<string, string>(StringComparer.Ordinal); // this size's windows, by id, for window-results.csv
     int knownAtSize = 0;
 
+    // --deep: the windows that hit a per-window limit, now or in an earlier run
+    // (--state). A group whose window contains one grows no further.
+    var deepRun = new DeepRun();
+    if (deep)
+    {
+        foreach (KnownWindow k in known.Values)
+        {
+            if (k.Outcome != "none" && k.Covers(nodeLimit, windowSeconds, windowBytes, heuristicText))
+            {
+                deepRun.Block(k.Id);
+            }
+        }
+    }
+
     // [start..end] padded to the solution's length, so the columns after it line up.
     int digits = Math.Max(1, moves.Length.ToString(inv).Length);
-    string Span(WindowReport r) => $"[{r.Start.ToString(inv).PadLeft(digits)}..{r.End.ToString(inv).PadLeft(digits)}]";
+    string Span(int start, int end) => $"[{start.ToString(inv).PadLeft(digits)}..{end.ToString(inv).PadLeft(digits)}]";
+    string SpanOf(WindowReport r) => Span(r.Start, r.End);
 
     bool IsKnownBarren(string id)
     {
@@ -1226,6 +1692,11 @@ static int Improve(Corpus corpus, string[] argv)
                 policy.Limited(id);
             }
 
+            if (deep)
+            {
+                deepRun.Block(id);
+            }
+
             limitedAtSize = true; // a limit was hit at this size, in an earlier run
             lock (logLock)
             {
@@ -1242,6 +1713,12 @@ static int Improve(Corpus corpus, string[] argv)
         lock (logLock)
         {
             outcomes[r.Id] = outcome;
+            if (deep)
+            {
+                deepLargest = Math.Max(deepLargest, r.Length);
+                deepLimited += r.HitLimit ? 1 : 0;
+                deepShortcuts += r.Outcome == WindowOutcome.Shortcut ? 1 : 0;
+            }
         }
 
         if (r.HitLimit)
@@ -1252,13 +1729,20 @@ static int Improve(Corpus corpus, string[] argv)
                 policy.Limited(r.Id);
             }
 
-            string where = $"{Span(r)} {outcome} at bound {r.Bound}/{r.Length}";
+            if (deep)
+            {
+                deepRun.Block(r.Id);
+            }
+
+            string where = $"{SpanOf(r)} {outcome} at bound {r.Bound}/{r.Length}";
             lock (logLock)
             {
                 limitedWindows.Add(where);
-                if (!quiet && grow > 0)
+                if (!quiet && (deep || grow > 0))
                 {
-                    Console.WriteLine(perStart
+                    Console.WriteLine(deep
+                        ? $"  window {where}: this site grows no further; the others go on"
+                        : perStart
                         ? $"  window {where}: this start grows no further; the others go on"
                         : $"  window {where}: the other windows of size {size} still run; size {size + grow} will not start");
                 }
@@ -1270,16 +1754,18 @@ static int Improve(Corpus corpus, string[] argv)
             if (logWriter is not null)
             {
                 Console.WriteLine(string.Create(inv,
-                    $"    {Span(r)} {outcome,-12} bound {r.Bound,3}/{r.Length,-3} {r.Nodes,13:N0} nodes {r.Stored,13:N0} stored {r.Seconds,8:F1} s"));
+                    $"    {SpanOf(r)} {outcome,-12} bound {r.Bound,3}/{r.Length,-3} {r.Nodes,13:N0} nodes {r.Stored,13:N0} stored {r.Seconds,8:F1} s"));
                 logWriter.WriteLine(string.Create(inv,
-                    $"{name};{size};{r.Pass};{r.Start};{r.End};{r.Length};{outcome};{r.Bound};{r.Nodes};{r.Stored};{r.Seconds:F2}"));
+                    $"{name};{(deep ? r.Length : size)};{r.Pass};{r.Start};{r.End};{r.Length};{outcome};{r.Bound};{r.Nodes};{r.Stored};{r.Seconds:F2}"));
             }
 
-            if (stateWriter is not null && r.Outcome is not (WindowOutcome.Stopped or WindowOutcome.Shortcut))
+            // A deep run keeps them in memory even without --state: after a
+            // splice every group climbs again from the start pad past them.
+            if ((stateWriter is not null || deep) && r.Outcome is not (WindowOutcome.Stopped or WindowOutcome.Shortcut))
             {
                 var k = new KnownWindow(r.Id, outcome, r.Bound, r.Length, r.Nodes, nodeLimit, windowSeconds, windowBytes, heuristicText);
                 known[r.Id] = k;
-                stateWriter.WriteLine(k.ToLine());
+                stateWriter?.WriteLine(k.ToLine());
             }
         }
     }
@@ -1328,98 +1814,163 @@ static int Improve(Corpus corpus, string[] argv)
     bool timedOut = false;
     string stopReason = "";
 
-    while (true)
+    // --deep: each group of sites climbs on its own (SiteScheduler): a window
+    // that holds nothing makes the next, wider one available at once, a window
+    // that hits a limit ends its group, and a free worker takes the shortest
+    // window available, so no worker waits for a slow window of another site.
+    int padStep = Math.Max(1, grow / 2);
+    if (deep)
     {
-        TimeSpan? remaining = seconds > 0 ? TimeSpan.FromSeconds(seconds) - sw.Elapsed : null;
-        if (remaining is { } left && left <= TimeSpan.Zero)
+        OptimizeResult result = optimizer.OptimizeSites(moves, new WindowOptions
         {
-            timedOut = true;
-            break;
-        }
-
-        limitedAtSize = false;
-        limitedWindows.Clear();
-        outcomes.Clear();
-        knownAtSize = 0;
-        policy.NextSize();
-        int sizeFrom = moves.Length;
-        TimeSpan sizeStart = sw.Elapsed;
-        if (grow > 0)
-        {
-            Console.WriteLine($"--- window {size} from {moves.Length} moves, {sw.Elapsed.TotalSeconds:F0} s so far");
-        }
-
-        OptimizeResult result = optimizer.Optimize(moves, new WindowOptions
-        {
-            Window = size,
-            Stride = stride,
             NodeLimit = nodeLimit,
             Threads = threads,
-            Order = order,
             Heuristic = heuristic,
-            TimeLimit = remaining,
+            TimeLimit = seconds > 0 ? TimeSpan.FromSeconds(seconds) : null,
             WindowTimeLimit = windowSeconds > 0 ? TimeSpan.FromSeconds(windowSeconds) : null,
             WindowMemoryLimit = windowBytes < long.MaxValue ? windowBytes : null,
-            IsKnownBarren = known.Count > 0 || stateWriter is not null || perStart ? IsKnownBarren : null,
+            IsKnownBarren = IsKnownBarren,
             MergeIdenticalItems = mergeIdentical,
             SkipReversals = skipReversals,
             Progress = quiet ? null : Console.WriteLine,
             Improved = Save,
             WindowDone = WindowDone,
+        }, new SiteClimbOptions
+        {
+            Sites = current => manualSites is not null
+                ? DeepRun.MapSites(SolutionDiff.Diff(level, current, startMoves), manualSites, current.Length)
+                : SolutionDiff.Sites(level, current, reference!),
+            StartPad = pad0,
+            PadStep = padStep,
+            MaxWindow = maxWindow,
+            ContainsBlocked = deepRun.ContainsBlocked,
+            Started = quiet ? null : job => Console.WriteLine($"  start {Span(job.Start, job.End)} {job.Length} ({job.Label}, pad {job.Pad})"),
+            Log = Console.WriteLine,
         });
 
         moves = result.Moves;
-        if (recordWindows)
-        {
-            RecordRound(result, sizeFrom, sw.Elapsed - sizeStart);
-        }
-
         totalNodes += result.NodesExplored;
         totalSearched += result.WindowsSearched;
         totalImproved += result.WindowsImproved;
         totalPasses += result.Passes;
-        if (result.TimedOut)
-        {
-            timedOut = true;
-            break;
-        }
+        timedOut = result.TimedOut;
 
-        if (grow == 0)
+        // window-results.csv's rounds each cover the whole solution; a deep run
+        // covers only the sites, so it gets one row of its own, stride 0, which
+        // the levels sheet keeps out of "covered" and "complete up to".
+        if (deepLargest > 0 && !argv.Contains("--no-window-record") && !argv.Contains("--no-record"))
         {
-            break;
-        }
-
-        if (perStart)
-        {
-            // Only when every window of this size was skipped for its start: the
-            // ones that hit a limit now are skipped from the next size on.
-            int listed = GrowPolicy.WindowCount(sizeFrom, size, stride);
-            if (policy.BlockedAtSize >= listed)
+            string? warning = WindowResults.Record(corpus, [new WindowRound(
+                name, deepLargest, 0, heuristicText, original, moves.Length,
+                result.WindowsSearched, Math.Max(0, result.WindowsSearched - deepShortcuts - deepLimited), deepShortcuts,
+                deepLimited, 0, null,
+                nodeLimit == long.MaxValue ? null : nodeLimit, windowSeconds > 0 ? windowSeconds : null,
+                windowBytes == long.MaxValue ? null : Math.Round(windowGb, 2),
+                result.NodesExplored, Math.Round(sw.Elapsed.TotalSeconds, 1), result.TimedOut ? "deep, run time limit" : "deep",
+                DateTime.UtcNow.ToString("yyyy-MM-dd"))]);
+            if (warning is not null)
             {
-                stopReason = $"every start is blocked at size {size} ({policy.Blocked} start(s) hit a per-window limit)";
+                Console.Error.WriteLine($"warning: {warning}");
+            }
+        }
+    }
+    else
+    {
+        while (true)
+        {
+            TimeSpan? remaining = seconds > 0 ? TimeSpan.FromSeconds(seconds) - sw.Elapsed : null;
+            if (remaining is { } left && left <= TimeSpan.Zero)
+            {
+                timedOut = true;
                 break;
             }
 
-            if (limitedAtSize && !quiet)
+            limitedAtSize = false;
+            limitedWindows.Clear();
+            outcomes.Clear();
+            knownAtSize = 0;
+            policy.NextSize();
+            int sizeFrom = moves.Length;
+            TimeSpan sizeStart = sw.Elapsed;
+            if (grow > 0)
             {
-                Console.WriteLine($"  {policy.Blocked} start(s) blocked so far; size {size + grow} skips them");
+                Console.WriteLine($"--- window {size} from {moves.Length} moves, {sw.Elapsed.TotalSeconds:F0} s so far");
             }
-        }
-        else if (limitedAtSize)
-        {
-            stopReason = $"every window of size {size} was searched, {limitedWindows.Count} of them hit a per-window limit, "
-                + $"so size {size + grow} was not started: {string.Join("; ", limitedWindows.Take(10))}"
-                + (limitedWindows.Count > 10 ? $"; and {limitedWindows.Count - 10} more" : "");
-            break;
-        }
 
-        if (size + grow > Math.Min(maxWindow, moves.Length))
-        {
-            stopReason = $"next window would exceed {Math.Min(maxWindow, moves.Length)}";
-            break;
-        }
+            OptimizeResult result = optimizer.Optimize(moves, new WindowOptions
+            {
+                Window = size,
+                Stride = stride,
+                NodeLimit = nodeLimit,
+                Threads = threads,
+                Order = order,
+                Heuristic = heuristic,
+                TimeLimit = remaining,
+                WindowTimeLimit = windowSeconds > 0 ? TimeSpan.FromSeconds(windowSeconds) : null,
+                WindowMemoryLimit = windowBytes < long.MaxValue ? windowBytes : null,
+                IsKnownBarren = known.Count > 0 || stateWriter is not null || perStart ? IsKnownBarren : null,
+                MergeIdenticalItems = mergeIdentical,
+                SkipReversals = skipReversals,
+                Symbols = onlySymbols,
+                Block = atomic,
+                Progress = quiet ? null : Console.WriteLine,
+                Improved = Save,
+                WindowDone = WindowDone,
+            });
 
-        size += grow;
+            moves = result.Moves;
+            if (recordWindows)
+            {
+                RecordRound(result, sizeFrom, sw.Elapsed - sizeStart);
+            }
+
+            totalNodes += result.NodesExplored;
+            totalSearched += result.WindowsSearched;
+            totalImproved += result.WindowsImproved;
+            totalPasses += result.Passes;
+            if (result.TimedOut)
+            {
+                timedOut = true;
+                break;
+            }
+
+            if (grow == 0)
+            {
+                break;
+            }
+
+            if (perStart)
+            {
+                // Only when every window of this size was skipped for its start: the
+                // ones that hit a limit now are skipped from the next size on.
+                int listed = GrowPolicy.WindowCount(sizeFrom, size, stride);
+                if (policy.BlockedAtSize >= listed)
+                {
+                    stopReason = $"every start is blocked at size {size} ({policy.Blocked} start(s) hit a per-window limit)";
+                    break;
+                }
+
+                if (limitedAtSize && !quiet)
+                {
+                    Console.WriteLine($"  {policy.Blocked} start(s) blocked so far; size {size + grow} skips them");
+                }
+            }
+            else if (limitedAtSize)
+            {
+                stopReason = $"every window of size {size} was searched, {limitedWindows.Count} of them hit a per-window limit, "
+                    + $"so size {size + grow} was not started: {string.Join("; ", limitedWindows.Take(10))}"
+                    + (limitedWindows.Count > 10 ? $"; and {limitedWindows.Count - 10} more" : "");
+                break;
+            }
+
+            if (size + grow > Math.Min(maxWindow, moves.Length))
+            {
+                stopReason = $"next window would exceed {Math.Min(maxWindow, moves.Length)}";
+                break;
+            }
+
+            size += grow;
+        }
     }
 
     sw.Stop();
@@ -1435,32 +1986,16 @@ static int Improve(Corpus corpus, string[] argv)
     }
 
     int saved2 = original - moves.Length;
-    // results.csv records solutions, so a window run goes there only when it
-    // shortened one; every round goes to window-results.csv instead. (Recording
-    // a run that found nothing replaced the counts of the run that set the
-    // level's bound - see docs/029.)
-    if (saved2 > 0 && !argv.Contains("--no-record"))
-    {
-        // Window results are never proven optimal - they are the best the
-        // decomposition found, not a bound.
-        Record(corpus, name, new LevelResult
-        {
-            Moves = moves.Length,
-            Proven = false,
-            Method = "window",
-            Expanded = totalNodes,
-            Seconds = Math.Round(sw.Elapsed.TotalSeconds, 1),
-            Status = (saved2 > 0 ? $"improved by {saved2}" : "no improvement") + (timedOut ? ", time limit" : ""),
-            Recorded = DateTime.UtcNow.ToString("yyyy-MM-dd"),
-        });
-    }
+    // The window optimiser's results go to window-results.csv only; results.csv
+    // holds plain A* runs (solver/docs/042).
 
     Console.WriteLine();
     Console.WriteLine($"{original} -> {moves.Length} moves ({saved2} saved) - verified");
     Console.WriteLine(
-        $"{totalPasses} pass(es), {totalSearched:N0} window(s) searched, {totalImproved} improved, " +
+        (deep ? "" : $"{totalPasses} pass(es), ") + $"{totalSearched:N0} window(s) searched, {totalImproved} improved, " +
         $"{totalNodes:N0} nodes in {sw.Elapsed.TotalSeconds:F1} s" + (timedOut ? " - time limit reached" : "")
-        + (grow > 0 ? $"; last window {size}" + (stopReason.Length > 0 ? $" ({stopReason})" : "") : ""));
+        + (deep ? ""
+            : grow > 0 ? $"; last window {size}" + (stopReason.Length > 0 ? $" ({stopReason})" : "") : ""));
 
     if (saved2 > 0)
     {
@@ -1780,6 +2315,43 @@ static char? ParseSeparator(string? text) => text?.ToLowerInvariant() switch
 };
 
 /// <summary>Reads "--name value" out of the argument list (absent -> null).</summary>
+/// <summary>
+/// <c>--memory auto|max|off|GB</c> and <c>--nodes N</c> for <c>solve</c> and
+/// <c>solve --all</c> (solver/docs/041). The default is <c>auto</c> with no node
+/// limit; <c>--nodes N</c> adds one (0 = none), and <c>--memory off</c> without
+/// <c>--nodes</c> falls back to the old 20,000,000.
+/// </summary>
+static bool ParseMemoryLimit(string[] argv, out MemoryGuard? guard, out long maxNodes)
+{
+    string text = TakeOption(argv, "--memory") ?? "auto";
+    guard = text switch
+    {
+        "auto" => MemoryGuard.Auto(),
+        "max" => MemoryGuard.Max(),
+        "off" => null,
+        _ when double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double gb) && gb > 0
+            => MemoryGuard.Fixed((long)(gb * 1024 * 1024 * 1024)),
+        _ => null,
+    };
+
+    maxNodes = 0;
+    if (guard is null && text != "off")
+    {
+        Console.Error.WriteLine($"--memory needs auto, max, off or a number of GB (got '{text}')");
+        return false;
+    }
+
+    maxNodes = long.TryParse(TakeOption(argv, "--nodes"), out long n)
+        ? (n <= 0 ? long.MaxValue : n)
+        : guard is null ? 20_000_000 : long.MaxValue;
+    return true;
+}
+
+/// <summary>The node and memory limits for a run's header.</summary>
+static string LimitText(long maxNodes, MemoryGuard? memory) =>
+    (maxNodes == long.MaxValue ? "no node limit" : $"node limit {maxNodes.ToString("N0", CultureInfo.InvariantCulture)}") +
+    (memory is null ? "" : $", memory {memory.Describe()}");
+
 static string? TakeOption(string[] argv, string name)
 {
     for (int i = 0; i < argv.Length - 1; i++)

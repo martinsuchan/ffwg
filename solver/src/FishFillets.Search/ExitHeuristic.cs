@@ -28,6 +28,13 @@ internal sealed class ExitHeuristic
         var distances = new List<RelaxedDistance>();
         var isFish = new List<bool>();
 
+        // windoze's spuntik: a fish also leaves by pushing into an output plug.
+        // A plug is a FIXED item until its capacity is spent, so while it can
+        // still let a fish out it stands where the level declares it: those
+        // cells are one more exit. (Spent, it may move - with the bonus window in
+        // the full level - but then it is no exit at all.)
+        RelaxedDistance.Plug[] plugs = [.. RelaxedDistance.Plugs(level).Select(p => p.Plug)];
+
         for (int i = 0; i < level.ModelCount; i++)
         {
             if (level.Models[i].Goal is not (GoalKind.Escape or GoalKind.Out))
@@ -39,7 +46,7 @@ internal sealed class ExitHeuristic
             models.Add(i);
             // A fish swims every cell it travels; a pushed item gets downward
             // steps free, because gravity moves it at no cost in moves.
-            distances.Add(RelaxedDistance.ToExit(level, i, reduction.Walls, freeFall: !fish));
+            distances.Add(RelaxedDistance.ToExit(level, i, reduction.Walls, freeFall: !fish, fish ? plugs : null));
             isFish.Add(fish);
         }
 

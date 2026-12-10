@@ -140,6 +140,26 @@ export class Unit {
     return null;
   }
 
+  /** The direction `symbol` names for this unit, or null if it isn't one of
+   *  this unit's symbols. */
+  dirOf(symbol: string): Dir | null {
+    if (symbol === this.symbols.up) return Dir.UP;
+    if (symbol === this.symbols.down) return Dir.DOWN;
+    if (symbol === this.symbols.left) return Dir.LEFT;
+    if (symbol === this.symbols.right) return Dir.RIGHT;
+    return null;
+  }
+
+  /** Whether a push in `dir` would be blocked and only record a touch: the
+   *  fish can drive, faces that way already (so it wouldn't just turn), and
+   *  the push neither moves anything nor goes out through a plug. */
+  canTouchOnly(dir: Dir): boolean {
+    if (!this.canDrive()) return false;
+    if (dir === Dir.LEFT && !this.cube.isLeft) return false;
+    if (dir === Dir.RIGHT && this.cube.isLeft) return false;
+    return this.cube.rules.isTouchOnly(dir);
+  }
+
   /** Facing left is required before a left move actually happens - facing
    *  right first just turns you around (see docs/007 "facing"). Legacy's
    *  Unit::goLeft() records the same symbol for a turn as for the eventual

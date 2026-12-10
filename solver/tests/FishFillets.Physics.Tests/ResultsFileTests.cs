@@ -37,7 +37,7 @@ public sealed class ResultsFileTests
                 Moves = 163,
                 Proven = true,
                 Method = "astar",
-                Source = "stairs-simple",
+                Source = "hanoi-simple",
                 Bound = 163,
                 Expanded = 22_581_029,
                 Stored = 23_552_378,
@@ -118,13 +118,13 @@ public sealed class ResultsFileTests
         Assert.AreEqual("frozen", (string?)pane.Attribute("state"));
         Assert.AreEqual("1", (string?)pane.Attribute("ySplit"));
         // Header + the two official levels; the simplified copy and the custom room are left out.
-        Assert.AreEqual("A1:P3", (string?)sheet.Descendants(ns + "autoFilter").Single().Attribute("ref"));
+        Assert.AreEqual("A1:Q3", (string?)sheet.Descendants(ns + "autoFilter").Single().Attribute("ref"));
 
         var cells = sheet.Descendants(ns + "c").ToDictionary(c => (string)c.Attribute("r")!);
-        string[] header = Enumerable.Range(0, 16).Select(i => cells[$"{(char)('A' + i)}1"].Value).ToArray();
+        string[] header = Enumerable.Range(0, 17).Select(i => cells[$"{(char)('A' + i)}1"].Value).ToArray();
         CollectionAssert.AreEqual(
             new[] { "name", "branch", "best", "bundled", "our", "width", "height", "items", "proven", "bound",
-                    "bound %", "expanded", "stored", "seconds", "status", "recorded" },
+                    "bound %", "expanded", "stored", "time", "memory", "status", "recorded" },
             header);
 
         Assert.AreEqual("record", cells["A2"].Value);
@@ -133,10 +133,11 @@ public sealed class ResultsFileTests
         Assert.AreEqual("22581029", (string?)cells["L2"].Element(ns + "v"));
         Assert.IsNull(cells["L2"].Attribute("t"));
         Assert.AreEqual("2", (string?)cells["L2"].Attribute("s"));
-        Assert.AreEqual("105.2", (string?)cells["N2"].Element(ns + "v"));
+        Assert.AreEqual("1.8 min", cells["N2"].Value);
+        Assert.AreEqual("7", (string?)cells["N2"].Attribute("s"), "a proven level's time is green");
         // 2026-08-15 as an Excel date serial.
-        Assert.AreEqual("46249", (string?)cells["P2"].Element(ns + "v"));
-        Assert.AreEqual("solved & <checked>", cells["O2"].Value);
+        Assert.AreEqual("46249", (string?)cells["Q2"].Element(ns + "v"));
+        Assert.AreEqual("solved & <checked>", cells["P2"].Value);
         // The bound as a share of the shortest known solution, in the percent style:
         // 163 of our 163 (shorter than the record 170); 110 of the record 100.
         Assert.AreEqual("1", (string?)cells["K2"].Element(ns + "v"));

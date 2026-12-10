@@ -1,0 +1,18 @@
+# expect: 18
+# tags:   push, light, pit, exit, two-fish
+# lesson: The small fish can push light items too. Get behind the block and push it into the pit; pushed toward the exit it wedges in the doorway, where no fish can get behind it again.
+# trap:   rrr r -> lost       (the small fish touches the open edge and leaves; the big fish cannot clear the block alone)
+# trap:   rrr RRR -> lost     (the big fish pushes the block toward the exit)
+# why:    the block lies in the big fish's two-tall corridor. The big fish
+#         can only reach its left side, and every push from there drives it
+#         toward the doorway, where nothing can push it back. The small fish
+#         swims over it, comes down on its right without touching the open
+#         edge, and pushes it left into the one-cell pit.
+# s: fish_small >
+# b: fish_big >
+# a: item_light
+XXXXXXXXXXXX
+Xbbbbsss....
+Xbbbb..a....
+XXXXX.XXXXXX
+XXXXXXXXXXXX

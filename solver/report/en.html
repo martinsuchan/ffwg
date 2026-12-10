@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fish Fillets solver: results</title>
+<meta name="claude:search" content="A report on an automatic solver for the puzzle game Fish Fillets: an A* solver that proves shortest solutions, a window optimiser that shortens known ones, the dead ends tried and what could come next. Level pictures, a lower-bound chart and result tables, plus an invitation for new contributors.">
+<link rel="alternate" hreflang="cs" href="index.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero band">
+ <div class="wrap">
+  <div class="top"><span>Fish Fillets – Next Generation · solver · status on 10 Dec 2026</span><a href="index.html" hreflang="cs">Česká verze</a></div>
+  <h1>Two fish, 81 rooms and a computer looking for the shortest way out</h1>
+  <p class="lead">Over four months we built a solver that has <b>proven</b> the shortest possible solution for 16 levels, shortened the best publicly available solutions on 13 levels by 244 moves in total, and set new records on 8 levels of the game's hall of fame. On the rest of the game it hits a wall, and that is where we are looking for new ideas and new people.</p>
+  <div class="strip">
+   <figure><img src="img/wc.webp" alt="Level wc: a small room with a toilet and two fish" width="345" height="330"><figcaption><span class="tag t-ok">proven optimal</span><b>wc · 100 moves</b>Solved in 1 s.</figcaption></figure>
+   <figure><img src="img/society.webp" alt="Level society: a narrow room with a steel bar" width="360" height="210"><figcaption><span class="tag t-ok">proven optimal</span><b>society · 110 moves</b>517 M positions, 16 GB of memory, 11 minutes.</figcaption></figure>
+   <figure><img src="img/barrel.webp" alt="Level barrel: a large dump with a barrel and many items" width="750" height="585"><figcaption><span class="tag t-win">shortened</span><b>barrel · 1237 → 1195</b>34 moves below the hall-of-fame record.</figcaption></figure>
+   <figure><img src="img/corals.webp" alt="Level corals: a coral cave with a heavy pipe" width="420" height="375"><figcaption><span class="tag t-no">out of reach</span><b>corals · 252 moves</b>Only 5 items, and still unsolved.</figcaption></figure>
+  </div>
+  <div class="figs">
+   <div class="fig1"><div class="num">16</div><div class="lab">levels with a proven shortest solution</div></div>
+   <div class="fig1"><div class="num">13</div><div class="lab">levels shorter than the public solution archive</div></div>
+   <div class="fig1"><div class="num">−244</div><div class="lab">moves saved in total</div></div>
+   <div class="fig1"><div class="num">8</div><div class="lab">new hall-of-fame records</div></div>
+  </div>
+ </div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+ <a href="#game">The game</a><a href="#astar">A* solver</a><a href="#windows">Window optimiser</a><a href="#dead-ends">Dead ends</a><a href="#gallery">Solvable or not</a><a href="#next">What next</a><a href="#join">Join us</a>
+</nav>
+
+<main>
+<section id="game" class="band"><div class="wrap two">
+ <div>
+  <p class="kicker">The game and the task</p>
+  <h2>Sokoban with gravity, two characters and harsh rules</h2>
+  <p>In Fish Fillets (ALTAR Interactive 1998, GPL since 2004) you steer two fish: the small one can move only light items, the big one can push steel. Items fall, a falling item kills the fish it lands on, and the small fish must not carry a heavy load. The goal is to get both fish out of the room, and <b>every move counts</b>, plain swimming included.</p>
+  <p>The solver is a standalone C#/.NET 11 console app (<code>ffsolve</code>). It has its own rewrite of the game's rules. Its accuracy is guarded by all 81 reference solutions from the archive (one per level) replaying to the end, and by a checksum of thousands of random moves that must not change. Every solution the solver reports is replayed again before it is shown.</p>
+  <p>The task is to find the <b>shortest</b> solution, or at least one shorter than any known. The game's hall of fame (<code>worldfame.lua</code>) lists two decades of player records, so there is something to measure against. It holds only move counts, though; the solutions themselves, as move recordings, are collected by Brian Raiter in his <a href="https://muppetlabs.com/~breadbox/fillets/">Fish Fillets Solution Archive</a> – the shortest known solution of every level, from various players. That is where our starting set comes from, and the archive now also holds several of our shortened solutions.</p>
+ </div>
+ <div class="card">
+  <h3>Why it is hard</h3>
+  <ul>
+   <li><b>An astronomical number of states.</b> A state is the position and facing of both fish plus the position of every movable item. Even small levels have on the order of 10<sup>16</sup>–10<sup>17</sup> possible placements, large ones far more.</li>
+   <li><b>Walking costs moves.</b> In Sokoban, two states that differ only in where the player stands can be merged. Not here: every stroke counts, so the fish positions never drop out of the state.</li>
+   <li><b>Items have no targets.</b> In most levels no item has a goal square, so Sokoban's classic lower bound (matching boxes to goals) does not exist.</li>
+   <li><b>Solutions are long:</b> from 39 moves (cannons) to 1999 (map).</li>
+  </ul>
+ </div>
+</div>
+<div class="wrap"><div class="card gloss"><h3>A short glossary</h3><dl>
+  <div><dt>A* ("A star")</dt><dd>A search that tries the most promising positions first. If its estimate of the moves left never overestimates, the solution it finds is provably shortest.</dd></div>
+  <div><dt>Estimate (heuristic)</dt><dd>A quick guess of how many moves are left. "Admissible" means it never overestimates.</dd></div>
+  <div><dt>Lower bound</dt><dd>A proven guarantee that "no solution shorter than N moves exists", even while the solution itself is unknown.</dd></div>
+  <div><dt>Explored position</dt><dd>A position from which the solver has tried every move (an expansion). It measures how much work a search took.</dd></div>
+  <div><dt>Window</dt><dd>A stretch of a known solution between two positions, which the optimiser tries to replace with a shorter path with the same start and end.</dd></div>
+  <div><dt>Level</dt><dd>One room of the game, with a puzzle of its own.</dd></div>
+</dl></div></div></section>
+
+<section id="astar" class="band"><div class="wrap">
+ <p class="kicker">The primary solver</p>
+ <h2>A*: it proves, but only as far as its heuristic can see</h2>
+ <div class="two">
+  <div>
+   <h3>How it works</h3>
+   <p>A* searches <b>settled states</b> (after every item has landed), one move per edge. The answer is <b>provably shortest</b> for two reasons: the estimate of the moves left never overestimates, and the goal only counts when its turn comes in the queue – by then everything that could be shorter has been explored.</p>
+   <ul>
+    <li><b>The heuristic</b> measures each fish's distance to the border in a room stripped to its fixed walls (0-1 BFS with the cost of turning). Fish distances add up; for items with a goal the maximum is taken.</li>
+    <li><b>Stuck-item detection</b>: a fixpoint that grows the set of models that might move, starting from "nothing moves". Whatever is left is wall forever. If a fish then has no way out, the state is dropped; otherwise those walls go into the heuristic. On <code>wc</code> this makes the run 2.66× faster; 61% of the states stored before were dead.</li>
+    <li><b>Merging identical items</b>: the 88 gems in <code>gems</code> form one class, and their positions are sorted in the state key. Proving the optimum went from 2.93 M to 0.49 M expansions.</li>
+    <li><b>Skipping reversals</b>: turning back or stepping back after a "fast" move is not even simulated (1–6% fewer expansions).</li>
+    <li><b>Performance</b>: a fast path for moves that only move a fish (1.5–2.1×), parallel expansion with results identical to one thread (~3× on 12 threads, ~6× together with the fast path), a bit-packed state key, 34–52 bytes per state.</li>
+   </ul>
+  </div>
+  <div>
+   <h3>What it solved: 16 levels, proven optimal</h3>
+   <div class="scroll"><table>
+    <thead><tr><th>level</th><th class="n">moves</th><th class="n">expansions</th><th class="n">memory</th><th class="n">time</th></tr></thead>
+    <tbody>
+     <tr><td>cannons</td><td class="n">39</td><td class="n">0.15 M</td><td class="n">11 MB</td><td class="n">0.5 s</td></tr>
+     <tr><td>noground</td><td class="n">44</td><td class="n">0.09 M</td><td class="n">3 MB</td><td class="n">0.4 s</td></tr>
+     <tr><td>start</td><td class="n">54</td><td class="n">0.21 M</td><td class="n">9 MB</td><td class="n">0.4 s</td></tr>
+     <tr><td>gems (109 items)</td><td class="n">59</td><td class="n">0.47 M</td><td class="n">116 MB</td><td class="n">6.5 s</td></tr>
+     <tr><td>snowman</td><td class="n">66</td><td class="n">26 M</td><td class="n">769 MB</td><td class="n">23.6 s</td></tr>
+     <tr><td>bathyscaph</td><td class="n">82</td><td class="n">23 M</td><td class="n">1.4 GB</td><td class="n">29.2 s</td></tr>
+     <tr><td>submarine</td><td class="n">83</td><td class="n">0.10 M</td><td class="n">3 MB</td><td class="n">0.3 s</td></tr>
+     <tr><td>wreck</td><td class="n">91</td><td class="n">0.68 M</td><td class="n">23 MB</td><td class="n">0.7 s</td></tr>
+     <tr><td><b>duckie</b> (record was 98)</td><td class="n good">96</td><td class="n">41 M</td><td class="n">1.7 GB</td><td class="n">53.4 s</td></tr>
+     <tr><td>wc</td><td class="n">100</td><td class="n">0.08 M</td><td class="n">2 MB</td><td class="n">0.2 s</td></tr>
+     <tr><td>society</td><td class="n">110</td><td class="n">420 M</td><td class="n">16.3 GB</td><td class="n">11.2 min</td></tr>
+     <tr><td>library</td><td class="n">111</td><td class="n">4.5 M</td><td class="n">175 MB</td><td class="n">4.5 s</td></tr>
+     <tr><td><b>viking1</b> (new)</td><td class="n">119</td><td class="n">349 M</td><td class="n">13.2 GB</td><td class="n">7.2 min</td></tr>
+     <tr><td>stairs</td><td class="n">163</td><td class="n">19 M</td><td class="n">596 MB</td><td class="n">16.0 s</td></tr>
+     <tr><td>cabin1</td><td class="n">168</td><td class="n">70 M</td><td class="n">2.6 GB</td><td class="n">70.6 s</td></tr>
+     <tr><td><b>rotate</b> (new)</td><td class="n">213</td><td class="n">375 M</td><td class="n">12.2 GB</td><td class="n">7.7 min</td></tr>
+    </tbody></table></div>
+   <p class="note">The check run of 9 Dec 2026 on a laptop (12 cores, 32 GB); rotate and viking1 were added in it. The other 15 results all equal the hall-of-fame record, which also proves those human records optimal. In addition, the bonus part of windoze, cut out as a room of its own, has a proven optimum of 164.</p>
+  </div>
+ </div>
+
+ <h3 id="chart">How far A* got: the proven lower bound as a share of the shortest known solution</h3>
+ <p>When A* does not finish, it still leaves a proven lower bound: "no solution shorter than <i>f</i> moves exists". 100% means solved and proven. In the check run of 9 Dec every level ran the same way: until the laptop's memory ran out (hanoi keeps a slightly higher bound from an earlier run).</p>
+ <div class="chart-head">
+  <span class="key"><i style="background:var(--s1)"></i>proven optimal</span>
+  <span class="key"><i style="background:var(--s2)"></i>open – lower bound</span>
+  <span class="seg" id="bound-seg" role="group" aria-label="Order"><button data-order="bound" aria-pressed="true">by bound</button><button data-order="game" aria-pressed="false">in game order</button></span>
+ </div>
+ <div class="bars" id="bars" aria-label="Lower bound as a percentage of the shortest known solution, one row per level"></div>
+ <div class="tip" id="tip" role="status"></div>
+ <details><summary>Table of values</summary><div class="scroll"><table>
+  <thead><tr><th>level</th><th>branch</th><th class="n">shortest known</th><th class="n">lower bound</th><th class="n">share</th><th>status</th></tr></thead>
+  <tbody id="bound-table"></tbody></table></div></details>
+
+ <h3 id="estimate">What finishing would cost: estimated memory for every open level</h3>
+ <p class="col">The check run of 9 Dec ran A* on all 79 levels one after another, until memory ran out (the new <code>--memory max</code> switch). Along the way the solver records how many times more positions each extra move of lower bound costs – ×1.02 to ×1.62 on the open levels. From that we can estimate the memory and time it would take to reach the shortest known solution. It is a rough extrapolation (it assumes the growth stays the same), and the time is rather a lower bound.</p>
+ <div class="chart-head"><span class="key"><i style="background:var(--s2)"></i>estimated memory needed (log scale)</span><span class="key"><i class="refkey"></i>our laptop (32 GB) and 1 TB</span></div>
+ <div class="est-axis" aria-hidden="true"><span></span><span class="ax"><span style="left:0;transform:none">1 GB</span><span style="left:25%">32 GB</span><span style="left:50%">1 TB</span><span style="left:75%">32 TB</span><span style="left:100%;transform:translateX(-100%)">1 PB</span></span><span></span></div>
+ <div class="bars est" id="est" aria-label="Estimated memory needed to finish, one row per open level"></div>
+ <div class="tip" id="est-tip" role="status"></div>
+ <details><summary>Table of estimates</summary><div class="scroll"><table>
+  <thead><tr><th>level</th><th class="n">lower bound</th><th class="n">shortest known</th><th class="n">growth per move</th><th class="n">memory</th><th class="n">time</th></tr></thead>
+  <tbody id="est-table"></tbody></table></div></details>
+ <p class="col">Within reach of a bigger machine are four levels that would need under 128 GB and under an hour: music (~24 GB, ~11 min), ufo (~38 GB), steel (~45 GB) and computer (~74 GB). Music would even fit in 32 GB, but the laptop had only ~15–17 GB left for the solver. Up to 1 TB adds labyrinth, elevator1, elk and hanoi. For 47 of the 63 open levels the estimate is over a petabyte – no hardware helps there, only a better estimate of the moves left.</p>
+
+ <div class="two" style="margin-top:28px">
+  <div>
+   <h3>Where it stops, and what limits it</h3>
+   <p><b>The heuristic, not the speed.</b> "The fish's distance to the border in an empty room" cannot see the items that have to be rearranged. At the start of <code>map</code> it estimates 8 moves out of 2127, on <code>city</code> 69 out of 485. Its shape is right (it rises and falls with the true remaining cost: correlation 0.63–0.98), it is just an order of magnitude too small, and A* then tries almost everything blindly.</p>
+   <p><b>Memory runs out before time.</b> In the check run every unsolved level stopped on memory, after 3–27 minutes, with 110–640 M stored states (27–134 bytes per state). The laptop has 32 GB, of which ~15–17 GB were left for the solver.</p>
+   <p><b>The exponential.</b> Each extra move of lower bound costs ×1.02 to ×1.62 more positions on the open levels. <code>corals</code> (28×25, 5 items) stopped after 594 M stored states at a lower bound of 138 out of 242; at ×1.15 per move, finishing would take tens of petabytes.</p>
+  </div>
+  <div class="card">
+   <h3>Two helper modes</h3>
+   <p><b><code>--work K</code></b> – an inadmissible "toll" for each cell with an item on the way out. On most levels measured it raises the estimate to ~95–110% of the truth (on map only to 11%) and reaches levels plain A* cannot (<code>duckie</code>, <code>cabin1</code> on the real room), but without a proof of optimality. Where it guesses wrong, nothing pulls it back.</p>
+   <p><b>Simplified levels</b> in the <code>ffedit</code> editor (freeze an item into the wall). The answer must then replay on the original: freezing one pillar in <code>start</code> gave a 34-move "solution" that is not valid in the real game.</p>
+  </div>
+ </div>
+</div></section>
+
+<section id="windows" class="band"><div class="wrap">
+ <p class="kicker">The second solver</p>
+ <h2>The window optimiser: shortening known solutions piece by piece</h2>
+ <div class="two">
+  <div>
+   <h3>How it works</h3>
+   <p>It takes an existing solution and, for each "window" – the stretch between state <i>i</i> and state <i>j</i> – runs A* with a fixed start <b>and a fixed target state</b>. If it finds a path shorter than <i>j − i</i>, it splices it in and repeats to a fixpoint. The fixed target allows a far sharper estimate: each fish's distance to its target cell around the walls, and the item furthest from its target.</p>
+   <ul>
+    <li><b>Parallel rounds</b> on the main A*'s machinery; windows already known to hold nothing are not searched again (the state can be saved to a file and resumed).</li>
+    <li><b><code>--grow</code></b> enlarges the window; <b><code>--grow-per-start</code></b> lets windows keep growing when another one hits a limit – on its own it took 16 moves off barrel.</li>
+    <li><b><code>--deep</code></b> runs huge windows only around the places where our solution differs from the original; a 43-move window on <code>map</code> found a shortcut where uniform runs never reached.</li>
+    <li><b><code>smooth</code></b> reorders the result so it reads like a person's (<code>DdDdDd</code> → <code>DDDddd</code>) without changing its length.</li>
+   </ul>
+  </div>
+  <figure class="shot"><img src="img/map.webp" alt="Level map: a cabin with a map and many items" width="720" height="495"><figcaption><b>map</b>: 2127 → 1999 moves in about 10 hours of window runs. Gabor Braun's record is 1541 – it apparently takes an entirely different route, which a window cannot find.</figcaption></figure>
+ </div>
+
+ <h3>Which solutions got shorter</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>level</th><th class="n">original (archive)</th><th class="n">ours</th><th class="n">saved</th><th class="n">hall of fame (original)</th><th>status</th></tr></thead>
+  <tbody>
+   <tr><td>map</td><td class="n">2127</td><td class="n">1999</td><td class="n">−128</td><td class="n">1541</td><td class="bad">record not yet</td></tr>
+   <tr><td>barrel</td><td class="n">1237</td><td class="n">1195</td><td class="n">−42</td><td class="n">1229</td><td class="good">new record −34</td></tr>
+   <tr><td>hole</td><td class="n">465</td><td class="n">439</td><td class="n">−26</td><td class="n">459</td><td class="good">new record −20</td></tr>
+   <tr><td>propulsion</td><td class="n">1964</td><td class="n">1940</td><td class="n">−24</td><td class="n">1964</td><td class="good">new record −24</td></tr>
+   <tr><td>linux</td><td class="n">656</td><td class="n">650</td><td class="n">−6</td><td class="n">596</td><td class="bad">record not yet</td></tr>
+   <tr><td>redhat</td><td class="n">287</td><td class="n">283</td><td class="n">−4</td><td class="n">287</td><td class="good">new record −4</td></tr>
+   <tr><td>duckie (A*)</td><td class="n">98</td><td class="n">96</td><td class="n">−2</td><td class="n">98</td><td class="good">new record, proven optimal</td></tr>
+   <tr><td>key</td><td class="n">524</td><td class="n">522</td><td class="n">−2</td><td class="n">524</td><td class="good">new record −2</td></tr>
+   <tr><td>corridor</td><td class="n">523</td><td class="n">521</td><td class="n">−2</td><td class="n">523</td><td class="good">new record −2</td></tr>
+   <tr><td>turtle</td><td class="n">620</td><td class="n">618</td><td class="n">−2</td><td class="n">620</td><td class="good">new record −2</td></tr>
+   <tr><td>atlantis</td><td class="n">572</td><td class="n">570</td><td class="n">−2</td><td class="n">531</td><td class="bad">record not yet</td></tr>
+   <tr><td>floppy</td><td class="n">946</td><td class="n">944</td><td class="n">−2</td><td class="n">890</td><td class="bad">record not yet</td></tr>
+   <tr><td>grail</td><td class="n">1691</td><td class="n">1689</td><td class="n">−2</td><td class="n">1681</td><td class="bad">record not yet</td></tr>
+  </tbody></table></div>
+ <p class="note">Every solution is verified by replay, both in the solver and in the web port's physics, and has replaced the archive's original in <code>legacy/solution/</code> (those are kept in <code>old/</code>).</p>
+
+ <div class="two" style="margin-top:20px">
+  <div>
+   <h3>Where it is helpless</h3>
+   <p><b>A splice keeps both ends of its window.</b> So it can only find a shortcut between two states our solution already passes through. When the best solution goes another way, no window size helps:</p>
+   <ul>
+    <li><code>duckie</code>: the proven optimum of 96 and the original 98 share only the start and the first 4 moves. Windows 8–40 found nothing.</li>
+    <li><code>corals</code>: windows up to 148 moves, nothing. The record of 242 is 10 shorter.</li>
+    <li><code>hanoi</code> (window 112, 30 missing), <code>city</code> (60, 4 missing), <code>nowall</code>, <code>pavement</code>, <code>atlantis</code>, <code>floppy</code>, <code>linux</code>, <code>grail</code> – windows of that size found no way to the record; the difference apparently lies elsewhere.</li>
+   </ul>
+   <p><b>The cost grows exponentially with the window.</b> On barrel ~4× per +4 moves, on pavement ~1.36× per move; a 100-move window would cost on the order of 10<sup>12</sup> nodes. Deep windows on barrel and propulsion hit the ~6.5 GB memory limit when they had proven 61 of 65 moves (and similarly 71/77, 82/90, 97/103) – a short way from done.</p>
+  </div>
+  <div class="card">
+   <h3>What worked and what did not</h3>
+   <p class="verdict v-yes">Works</p>
+   <p>Parallel rounds that remember barren windows (hole 35 s → 3.3 s), a sharper bound around the walls (half the nodes), growth per start, deep windows around the differences, persistent state and <code>--resume</code>, a time limit in CPU time (survives the laptop going to sleep).</p>
+   <p class="verdict v-part">Half</p>
+   <p>The "ladder" – one state table for a growing window: 17–47% faster, but up to 1.9× the memory, so under the same limit it gets no further.</p>
+   <p class="verdict v-no">Does not work</p>
+   <p>Finding a globally different route. The window heuristic sees only the fish and the furthest item; a window where only items differ is pruned by the length limit alone.</p>
+  </div>
+ </div>
+</div></section>
+
+<section id="dead-ends" class="band"><div class="wrap">
+ <p class="kicker">Dead ends</p>
+ <h2>What we tried, measured and set aside</h2>
+ <p class="col">Every search change was built, checked against an independent exhaustive search on small test levels, and measured. Most stayed in the code behind a switch, because they are correct – they just do not pay. The lessons turned out to be worth more than the results.</p>
+ <div class="cards">
+  <div class="card"><p class="verdict v-no">Dead end</p><h3>Macro-moves</h3><p>An edge is "swim somewhere, then do one thing". Correct, but slower on everything: A* with a transposition table pays for states, not paths, and the fish still has to be somewhere. In Sokoban it works because walking is free. As a "finder" it still solved <code>gems</code>, which plain A* could not at the time.</p></div>
+  <div class="card"><p class="verdict v-part">Conceptual problem</p><h3>Searching over item moves</h3><p>A state only when an item moves: 5–11 thousand states instead of 65–200 thousand. But edges are missing: where should the other fish go? In real optima it heads for its own next job, often the 4th–69th cheapest square, not "step aside a little". It still cannot solve <code>wc</code>.</p></div>
+  <div class="card"><p class="verdict v-part">Conceptual problem</p><h3>Layout solver</h3><p>The idle fish has no position, only a "cost field" it pays from when it next acts. It solved <code>wc</code> (104 against an optimum of 100) and <code>cannons</code> at 39. But the idle fish mostly has to be pinned down – it carries a load, it stands in the way – and the advantage disappears. <code>broom</code> did not move.</p></div>
+  <div class="card"><p class="verdict v-no">Dead end</p><h3>Skipping redundant move orders</h3><p>62–80% of generated states are duplicates, so suppressing independent orderings of fish moves looked obvious. Pairwise pruning (partial order) removes edges, not states (1.02×). Sleep sets force states to be re-expanded: 15–33% more expansions, slower.</p></div>
+  <div class="card"><p class="verdict v-no">Dead end</p><h3>Incremental gravity</h3><p>The fall fixpoint looked O(n²). Measured: exactly 2 passes in most rooms. A worklist helped only <code>gems</code> (1.24×) and cost 12–25% everywhere else. Reverted.</p></div>
+  <div class="card"><p class="verdict v-no">Dead end</p><h3>Weighted A*</h3><p>At first it was broken (the bucket queue could not handle a falling f). Once fixed, it solved nothing new: when the estimate is 1% of the truth, multiplying it reorders nothing.</p></div>
+  <div class="card"><p class="verdict v-yes">Yes, in the end</p><h3>Stuck items</h3><p>First version: 0–7.5% fewer states for 6–22% more time, a net loss. With a cache per item layout, parallelism and a "probation", it is now on everywhere and made <code>wc</code> 2.66× faster. It exposed two bugs in the analysis that had looked like "the solver is just slow".</p></div>
+  <div class="card"><p class="verdict v-no">Out of reach</p><h3>A complete level reducer</h3><p>"Can this item ever move?" is as hard as solving the level. What is left is a safe over-approximation (never freeze what moves) – and three versions in a row were wrong until a test against 32,031 moves of real solutions caught them.</p></div>
+  <div class="card"><p class="verdict v-part">Instructive</p><h3>corals by hand</h3><p>The whole level worked out as a player would, with single claims proven by small searches. Moves 108–252 and the lifting phase are provably optimal; no shorter plan was found. The 242 record may come from an older version of the rules. It produced the idea of searching backwards from the end and towards milestones.</p></div>
+  <div class="card"><p class="verdict v-part">Exact, but slow</p><h3>A transformer with written weights</h3><p>The game's physics as a looped transformer with hand-compiled (never trained) weights: 31,549 moves from 80 solutions (all but the scripted windoze) without a single error, distance fields 164/164. It solves micro-levels, but is ~10<sup>4</sup>× slower than C# – not enough for real levels.</p></div>
+  <div class="card"><p class="verdict v-no">Does not count</p><h3>briefcase and windoze</h3><p>On <code>briefcase</code> the solver found 219 moves, below the 225 record – but a tutorial script drives that level, so a player cannot take that route. Scripted levels are left out of batches; windoze is solved in parts.</p></div>
+  <div class="card"><p class="verdict v-no">Dead end</p><h3>Micro-optimising and treacherous measurements</h3><p>Branch-free bit packing was slower (120 → 134 ns). Twice, measurements nearly fooled us – once a 2–3× "slowdown" caused by a loaded machine, once an up to 2× "speedup" caused by run order and garbage-collector state. Since then: CPU time, interleaved A/B runs, a fixed node budget.</p></div>
+ </div>
+</div></section>
+
+<section id="gallery" class="band"><div class="wrap">
+ <p class="kicker">Solvable or not</p>
+ <h2>Room size says nothing; rearranging things decides</h2>
+ <p class="col">The pictures show each level's opening position after gravity first settles, drawn with the game's own art straight from the level data.</p>
+ <div class="gallery">
+  <figure><img src="img/start.webp" alt="Level start" loading="lazy" width="435" height="405"><figcaption><span class="tag t-ok">proven · 54</span><br><b>start</b> – the fish mostly swim out, so the estimate is nearly exact. 1 s.</figcaption></figure>
+  <figure><img src="img/gems.webp" alt="Level gems with dozens of gems" loading="lazy" width="435" height="270"><figcaption><span class="tag t-ok">proven · 59</span><br><b>gems</b> – 109 items, but 88 identical gems merge into one class.</figcaption></figure>
+  <figure><img src="img/cabin1.webp" alt="Level cabin1" loading="lazy" width="360" height="330"><figcaption><span class="tag t-ok">proven · 168</span><br><b>cabin1</b> – two ways out, the short one blocked. 70 M expansions, 71 s.</figcaption></figure>
+  <figure><img src="img/duckie.webp" alt="Level duckie with a rubber duck" loading="lazy" width="405" height="315"><figcaption><span class="tag t-ok">proven · 96</span><br><b>duckie</b> – A* found a solution 2 moves shorter than players had in 20 years.</figcaption></figure>
+  <figure><img src="img/hole.webp" alt="Level hole" loading="lazy" width="750" height="600"><figcaption><span class="tag t-win">shortened · 465 → 439</span><br><b>hole</b> – mainly ten small shortcuts of 2–4 moves around moves 113–232, twelve in all.</figcaption></figure>
+  <figure><img src="img/propulsion.webp" alt="Level propulsion" loading="lazy" width="615" height="570"><figcaption><span class="tag t-win">shortened · 1964 → 1940</span><br><b>propulsion</b> – the second-longest solution in the game; A*'s lower bound is only 76.</figcaption></figure>
+  <figure><img src="img/hanoi.webp" alt="Level hanoi" loading="lazy" width="855" height="315"><figcaption><span class="tag t-no">out of reach · 432 / record 402</span><br><b>hanoi</b> – windows up to 112 moves found nothing; the missing 30 are apparently elsewhere.</figcaption></figure>
+  <figure><img src="img/experiments.webp" alt="Level experiments with many items" loading="lazy" width="720" height="525"><figcaption><span class="tag t-no">out of reach · 706</span><br><b>experiments</b> – 76 items, 134 bytes per state: memory ran out after only 109 M states, at a bound of 87.</figcaption></figure>
+  <figure><img src="img/corals.webp" alt="Level corals" loading="lazy" width="420" height="375"><figcaption><span class="tag t-no">out of reach · 252 / record 242</span><br><b>corals</b> – 5 items, but the heavy pipe has to be raised with a "jack" of two items and propped up. 171 of the 252 moves are item work the heuristic cannot see.</figcaption></figure>
+ </div>
+</div></section>
+
+<section id="next" class="band"><div class="wrap">
+ <p class="kicker">What next</p>
+ <h2>Where the levers are: the heuristic, memory, and only then the language</h2>
+ <div class="cards">
+  <div class="card"><h3>Move to Rust?</h3><p>Not as the main step. The C# hot loop already barely allocates and uses low-level tricks (<code>Unsafe</code>, packed keys). Our estimate for Rust is a 1–2× speed-up and somewhat denser memory. At ~1.35× cost per move of depth that is at most +1–2 moves – and long runs end on memory, not time, anyway. Porting just the rules and the state store could make sense; rewriting everything would not.</p></div>
+  <div class="card"><h3>Bigger machines</h3><p>Everything so far ran on a laptop (ARM64 Snapdragon X Elite, 12 cores, 32 GB; its firmware at times held the clock at 41%). The estimates above say exactly what a bigger machine would bring: with 128 GB probably 4 newly proven levels, with 1 TB 8. The memory guard already handles Linux (not yet tried on a real machine). The window optimiser is almost perfectly parallel and limited by memory per window: by a rough estimate, a machine with tens to hundreds of GB (up to ~1 TB) would finish the blocked deep windows (they lack 4–14 moves). For A*, the state table has to be split between threads first (sharding by hash, as in HDA*): today the merge runs on one thread and 12 threads give only ~3×.</p></div>
+  <div class="card"><h3>Disk instead of RAM</h3><p>External-memory A*/BFS with delayed duplicate detection (as in the record computations on Rubik's cube and the 15-puzzle) could move the ceiling from hundreds of millions to tens of billions of states on a fast SSD. Not tried yet.</p></div>
+  <div class="card"><h3>Gaps in the heuristic</h3><p>It cannot see items without a goal, which is most of the work. Candidates: <b>pattern databases</b> over 1 fish and 1–2 items (the maximum over patterns stays admissible), <b>landmarks</b> ("pipe C must rise to y ≤ 12, so at least 4 lifts"), and for windows a real bound for items instead of the maximum. An inadmissible learned heuristic for the "find anything" mode.</p></div>
+  <div class="card"><h3>Milestone searches</h3><p>From the corals analysis: proving the optimum backwards from the end of a known solution is cheap (from move 155: 0.36 M expansions; from move 108: 49 M), and a search to a sub-goal such as <code>C.y&lt;=9</code> splits an impossible task into feasible ones. A prototype was built outside the repository; it belongs in <code>ffsolve</code> as <code>solve --prefix --goal</code>.</p></div>
+  <div class="card"><h3>Compared with Sokoban</h3><p>Sokoban solvers (Rolling Stone, YASS, Festival – which in 2020 became the first to solve all 90 levels of the XSokoban set) rest on player-position normalisation, a lower bound from matching boxes to goals, deadlock tables and tunnel macros – and they mostly look for <i>a</i> solution, not the shortest. Here walking costs moves, items have no goals, and gravity and death come on top. What transfers: deadlocks (we have them) and abstraction/PDBs (we do not yet).</p></div>
+  <div class="card"><h3>An AI harness: the way, or not yet?</h3><p><code>ffgame</code> gives an agent a text map, macros, and on the full track A* for sub-goals. Results: all 11 of the 12 tutorial scenarios that were played, solved optimally (the twelfth was not played because of an account limit), <code>cabin1</code> at its optimum of 168 (6.5–8.5 min), <code>society</code> solved but at 354 moves against 110, <code>corals</code> and <code>cabin2</code> unsolved after hours. Verdict: not for records yet. The promising split is that the model plans milestones and the exact search fills them in.</p></div>
+  <div class="card"><h3>Where the most is to gain</h3><p>Records still ahead of us: <code>map</code> (1999 / 1541), <code>linux</code> (650 / 596), <code>floppy</code> (944 / 890), <code>atlantis</code> (570 / 531), <code>hanoi</code> (432 / 402). Windows found no way to the record on any of them, so they apparently need an entirely different route – better search from the start, not bigger windows.</p></div>
+ </div>
+</div></section>
+
+<section id="join" class="band"><div class="wrap two">
+ <div>
+  <p class="kicker">Join us</p>
+  <h2>We are looking for people who enjoy hard search problems</h2>
+  <p>Whether you are drawn to heuristic search, planning, low-level optimisation, or you simply like puzzles: every solver has a suite of over 1,500 automated tests (small levels checked by exhaustive search, randomly generated rooms, a physics checksum), so an idea can be tried safely and measured honestly. Good first tasks:</p>
+  <ul>
+   <li><code>solve --prefix --goal</code>: backward and milestone searches as a standard tool,</li>
+   <li>a window heuristic that accounts for items,</li>
+   <li>a pattern database for one fish and two items,</li>
+   <li>a sharded state store for parallel A*,</li>
+   <li>finishing the blocked deep windows on a big-memory machine,</li>
+   <li>running agents through <code>ffgame</code> on more levels and writing up where they fail.</li>
+  </ul>
+  <p>The code is GPLv2, in the <a href="https://github.com/martinsuchan/ffwg">ffwg</a> repository (the <code>solver/</code> tree, with its log in <code>solver/docs/</code>).</p>
+ </div>
+ <div>
+  <h3>Up and running in five minutes</h3>
+<pre><code>scripts\build-solver.ps1                # build + tests (needs the .NET 11 SDK)
+cd solver
+dotnet run --project src\FishFillets.Cli -c Release -- solve start --no-record
+dotnet run --project src\FishFillets.Cli -c Release -- solve stairs --view --nodes 60000000 --no-record
+dotnet run --project src\FishFillets.Cli -c Release -- improve hole --window 16 --grow 4 --no-record --no-window-record
+dotnet run --project src\FishFillets.Cli -c Release -- results --unsolved
+dotnet run --project src\FishFillets.Harness -c Release -- new wc --track macro   # ffgame: play it</code></pre>
+  <p class="note"><code>--view</code> opens a window that shows what the search is looking at right now.</p>
+ </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="wrap">
+ <p>Fish Fillets – Next Generation: Ivo Danihelka and contributors, based on the game by ALTAR Interactive (1998), GPLv2. Level art comes from the game data (authors in <code>legacy/AUTHORS</code>). Numbers come from <code>solver/docs/results.csv</code>, <code>window-results.csv</code> and the log <code>solver/docs/001–042</code>. Original reference solutions: <a href="https://muppetlabs.com/~breadbox/fillets/">Fish Fillets Solution Archive</a> (Brian Raiter). The original hall-of-fame records are from <code>worldfame.lua</code> before our results were added (commit a475542).</p>
+ <p><a href="index.html" hreflang="cs">Číst česky</a></p>
+</div></footer>
+
+<script>window.T={known:"shortest known",bound:"lower bound",proven:"proven optimal",open:"open",items:"items",loc:"en-GB",days:"days",years:"years",run:"run",mstates:"M states",growth:"growth",perMove:"per move",need:"estimate to finish"};</script>
+<script src="data.js"></script>
+<script src="report.js"></script>
+</body>
+</html>

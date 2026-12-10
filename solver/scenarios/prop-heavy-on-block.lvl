@@ -1,0 +1,20 @@
+# expect: 10
+# tags:   prop, heavy, support, death, two-fish
+# lesson: Prop a load up before the fish holding it swims away. A light block pushed under the overhang carries steel; the small fish could not.
+# trap:   D -> dead           (the big fish swims down; the steel bar follows it)
+# trap:   r r -> lost         (the small fish leaves; nothing can prop the bar any more)
+# why:    a steel bar lies on the big fish, overhanging to the right, and the
+#         big fish's way out is straight down. The small fish pushes the light
+#         block under the overhang; the bar then rests on the block and the
+#         big fish can go.
+# s: fish_small <
+# b: fish_big >
+# H: item_heavy
+# a: item_light
+XXXXXXXXXXXXXXX
+X.............X
+X.HHHHHH......X
+X.bbbb....asss.
+X.bbbb....a...X
+XX....XXXXXXXXX
+XX....XXXXXXXXX

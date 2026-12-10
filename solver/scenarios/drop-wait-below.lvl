@@ -1,0 +1,18 @@
+# expect: 16
+# tags:   drop, gravity, death, order, two-fish
+# lesson: Even a light item kills a fish when it falls on it. Before you push something over a drop, make sure no fish is underneath.
+# trap:   r r -> dead         (the block falls down the shaft onto the big fish)
+# why:    the block blocks the small fish's way along the ledge and the only
+#         place for it is down the shaft - where the big fish waits. The big
+#         fish swims up and out first; then the block can go.
+# s: fish_small >
+# b: fish_big >
+# a: item_light
+XXXXXXXXXXXXXX
+X.............
+X.sss.a.......
+XXXXXXX....XXX
+XXXXXXX....XXX
+X......bbbb..X
+X......bbbb..X
+XXXXXXXXXXXXXX

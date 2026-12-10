@@ -23,6 +23,7 @@ public sealed class Corpus
         LevelsDir = levelsDir;
         SolutionsDir = solutionsDir;
         DocsDir = docsDir;
+        ScenariosDir = Path.Combine(Path.GetDirectoryName(levelsDir) ?? ".", "scenarios");
         ScriptDir = Path.Combine(Path.GetDirectoryName(solutionsDir) ?? ".", "script");
         _levelNames = new Lazy<IReadOnlyList<string>>(() => LevelLoader.LoadIndex(LevelsDir));
         _hallOfFame = new Lazy<IReadOnlyDictionary<string, (int, string)>>(LoadHallOfFame);
@@ -33,6 +34,21 @@ public sealed class Corpus
     public string DocsDir { get; }
 
     public string LevelsDir { get; }
+
+    /// <summary>
+    /// The hand-written item scenarios (<c>solver/scenarios/*.lvl</c>, <see cref="LvlFormat"/>,
+    /// solver/docs/039), beside the levels directory.
+    /// </summary>
+    public string ScenariosDir { get; }
+
+    /// <summary>Scenario names (file names without .lvl), sorted; empty if the directory is missing.</summary>
+    public IReadOnlyList<string> ScenarioNames => Directory.Exists(ScenariosDir)
+        ? Directory.EnumerateFiles(ScenariosDir, "*.lvl").Select(p => Path.GetFileNameWithoutExtension(p)!).Order(StringComparer.Ordinal).ToList()
+        : [];
+
+    public bool HasScenario(string name) => File.Exists(ScenarioPath(name));
+
+    public string ScenarioPath(string name) => Path.Combine(ScenariosDir, name + ".lvl");
 
     public string SolutionsDir { get; }
 

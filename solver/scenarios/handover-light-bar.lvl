@@ -1,0 +1,17 @@
+# expect: 10
+# tags:   handover, support, light, death, two-fish
+# lesson: Hand a load over: the other fish swims under it first, then the carrier can swim away from under it without anything falling.
+# trap:   D -> dead           (the big fish swims down with the bar on its back)
+# trap:   r r -> lost         (the small fish leaves; nobody can take the bar over)
+# why:    the same room as prop-heavy-on-block, but the bar is light and there
+#         is no block, so the small fish itself takes the bar over.
+# s: fish_small <
+# b: fish_big >
+# a: item_light
+XXXXXXXXXXXXXX
+X............X
+X.aaaaaa.....X
+X.bbbb....sss.
+X.bbbb.......X
+XX....XXXXXXXX
+XX....XXXXXXXX

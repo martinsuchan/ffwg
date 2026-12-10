@@ -52,24 +52,118 @@ internal sealed class RelaxedDistance
     /// Whether downward steps are free. True for a pushed item, which gravity
     /// moves at no cost in moves; false for a fish, which must swim every cell.
     /// </param>
-    public static RelaxedDistance ToExit(Level level, int model, bool[] walls, bool freeFall)
+    /// <param name="plugs">
+    /// Output plugs at their declared cells (windoze's <c>spuntik</c>): a fish
+    /// also leaves by pushing into one in its direction (<c>Rules::touchSpec</c>),
+    /// one move from a cell next to it. A plug is FIXED while it has capacity
+    /// left, so it can only be used where it was declared. Null or empty for none.
+    /// </param>
+    public static RelaxedDistance ToExit(Level level, int model, bool[] walls, bool freeFall, IReadOnlyList<Plug>? plugs = null)
     {
         int w = level.Width, h = level.Height;
-        var sources = new List<int>();
+        var sources = new List<(int Node, int Cost)>();
         for (int y = 0; y < h; y++)
         {
             for (int x = 0; x < w; x++)
             {
-                if (Fits(level, model, walls, x, y) && CanLeave(level, model, walls, x, y))
+                if (!Fits(level, model, walls, x, y))
                 {
-                    int cell = (y * w) + x;
-                    sources.Add(cell * 2);
-                    sources.Add((cell * 2) + 1);
+                    continue;
+                }
+
+                int cell = (y * w) + x;
+                if (CanLeave(level, model, walls, x, y))
+                {
+                    sources.Add((cell * 2, 0));
+                    sources.Add(((cell * 2) + 1, 0));
+                    continue;
+                }
+
+                foreach (Plug plug in plugs ?? [])
+                {
+                    if (!PushesOnlyInto(level, model, walls, plug, x, y))
+                    {
+                        continue;
+                    }
+
+                    // One move: the push itself. Sideways it has to face that way
+                    // already (otherwise the move is a turn, which Search adds).
+                    if (plug.Dir != Dir.Right) sources.Add((cell * 2, 1));
+                    if (plug.Dir != Dir.Left) sources.Add(((cell * 2) + 1, 1));
                 }
             }
         }
 
         return Search(level, model, walls, freeFall, sources);
+    }
+
+    /// <summary>An output plug's cells and the direction it lets a fish out.</summary>
+    public sealed record Plug(HashSet<int> Cells, Dir Dir);
+
+    /// <summary>The output plugs of a level, at their declared cells.</summary>
+    public static List<(int Model, Plug Plug)> Plugs(Level level)
+    {
+        var plugs = new List<(int, Plug)>();
+        for (int i = 0; i < level.ModelCount; i++)
+        {
+            ModelDef def = level.Models[i];
+            if (def.OutDir == Dir.No)
+            {
+                continue;
+            }
+
+            var cells = new HashSet<int>();
+            for (int m = 0; m < def.Shape.MarkX.Length; m++)
+            {
+                int cx = def.X + def.Shape.MarkX[m], cy = def.Y + def.Shape.MarkY[m];
+                if ((uint)cx < (uint)level.Width && (uint)cy < (uint)level.Height)
+                {
+                    cells.Add((cy * level.Width) + cx);
+                }
+            }
+
+            plugs.Add((i, new Plug(cells, def.OutDir)));
+        }
+
+        return plugs;
+    }
+
+    /// <summary>
+    /// A push in the plug's direction from this anchor meets the plug and no wall:
+    /// the walls-only reading of touchSpec's "blocked by exactly the plug".
+    /// </summary>
+    private static bool PushesOnlyInto(Level level, int model, bool[] walls, Plug plug, int x, int y)
+    {
+        (int dx, int dy) = plug.Dir switch
+        {
+            Dir.Left => (-1, 0),
+            Dir.Right => (1, 0),
+            Dir.Up => (0, -1),
+            _ => (0, 1),
+        };
+
+        Shape shape = level.Models[model].Shape;
+        bool meetsPlug = false;
+        for (int m = 0; m < shape.MarkX.Length; m++)
+        {
+            int nx = x + shape.MarkX[m] + dx, ny = y + shape.MarkY[m] + dy;
+            if ((uint)nx >= (uint)level.Width || (uint)ny >= (uint)level.Height)
+            {
+                return false;   // the border resists too
+            }
+
+            int n = (ny * level.Width) + nx;
+            if (plug.Cells.Contains(n))
+            {
+                meetsPlug = true;
+            }
+            else if (walls[n])
+            {
+                return false;
+            }
+        }
+
+        return meetsPlug;
     }
 
     /// <summary>
@@ -79,28 +173,34 @@ internal sealed class RelaxedDistance
     /// </summary>
     public static RelaxedDistance ToCell(Level level, int model, bool[] walls, int x, int y, bool isLeft)
     {
-        var sources = new List<int>();
+        var sources = new List<(int Node, int Cost)>();
         if ((uint)x < (uint)level.Width && (uint)y < (uint)level.Height && Fits(level, model, walls, x, y))
         {
-            sources.Add((((y * level.Width) + x) * 2) + (isLeft ? 0 : 1));
+            sources.Add(((((y * level.Width) + x) * 2) + (isLeft ? 0 : 1), 0));
         }
 
         return Search(level, model, walls, freeFall: false, sources);
     }
 
-    /// <summary>Backward 0-1 BFS from the zero-distance (cell, facing) nodes.</summary>
-    private static RelaxedDistance Search(Level level, int model, bool[] walls, bool freeFall, List<int> sources)
+    /// <summary>Backward 0-1 BFS from the source (cell, facing) nodes, each at its own cost (0 or 1).</summary>
+    private static RelaxedDistance Search(Level level, int model, bool[] walls, bool freeFall, List<(int Node, int Cost)> sources)
     {
         int w = level.Width, h = level.Height;
         var distance = new int[w * h * 2];
         Array.Fill(distance, Unreachable);
 
         // 0-1 BFS: free-fall edges cost 0, everything else 1. A deque keeps that
-        // in order without a full priority queue.
+        // in order without a full priority queue - so the cost-0 sources go in
+        // before the cost-1 ones.
         var queue = new LinkedList<int>();
-        foreach (int node in sources)
+        foreach ((int node, int cost) in sources.OrderBy(s => s.Cost))
         {
-            distance[node] = 0;
+            if (distance[node] <= cost)
+            {
+                continue;
+            }
+
+            distance[node] = cost;
             queue.AddLast(node);
         }
 

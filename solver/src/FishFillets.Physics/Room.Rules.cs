@@ -512,6 +512,20 @@ public sealed partial class Room
     /// (docs/033), so it is ported to keep state identical, not because the
     /// solver needs it.
     /// </summary>
+    /// <summary>
+    /// Clears every model's TouchDir, as the next round's OccupyNewPos would. For a
+    /// caller that probes a blocked push and then asks what it touched (the window
+    /// optimiser's atomic block, which mirrors windoze's code.lua). No physics
+    /// reads TouchDir.
+    /// </summary>
+    public void ClearTouches()
+    {
+        for (int i = 0; i < _models.Length; i++)
+        {
+            _models[i].TouchDir = Dir.No;
+        }
+    }
+
     private void SetTouched(int model, Dir dir)
     {
         _models[model].TouchDir = dir;

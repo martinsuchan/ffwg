@@ -40,6 +40,17 @@ public sealed class LevelResult
     public string Status { get; set; } = "";
 
     public string Recorded { get; set; } = "";
+
+    /// <summary>
+    /// A* only, unsolved runs: the factor the expansion count grew by per +1 of
+    /// the bound near the end of the run (<see cref="FishFillets.Search.GrowthEstimate"/>,
+    /// solver/docs/042); 0 when unknown. With <see cref="BytesPerState"/> it is
+    /// what results.xlsx extrapolates its time and memory estimates from.
+    /// </summary>
+    public double Growth { get; set; }
+
+    /// <summary>The search's own bytes per stored state at the end of the run; 0 when unknown.</summary>
+    public double BytesPerState { get; set; }
 }
 
 /// <summary>
@@ -109,6 +120,7 @@ public static class ResultsFile
     [
         "name", "derivedFrom", "branch", "best", "bestAuthor", "bundled", "our", "width", "height", "items",
         "proven", "method", "source", "bound", "expanded", "stored", "seconds", "status", "recorded",
+        "growth", "bytesPerState",
     ];
 
     public static string PathFor(string docsDir) => Path.Combine(docsDir, "results.csv");
@@ -253,6 +265,8 @@ public static class ResultsFile
                 Seconds = ParseDouble(Field("seconds")),
                 Status = Field("status"),
                 Recorded = Field("recorded"),
+                Growth = ParseDouble(Field("growth")),
+                BytesPerState = ParseDouble(Field("bytesPerState")),
             };
         }
 
@@ -363,8 +377,10 @@ public static class ResultsFile
         var names = new HashSet<string>(runs.Keys, StringComparer.Ordinal);
         foreach (string file in Directory.EnumerateFiles(corpus.LevelsDir, "*.json"))
         {
+            // Skips the export's index and the live view's picture file
+            // (images.json), which share the directory.
             string name = Path.GetFileNameWithoutExtension(file);
-            if (name != "index")
+            if (name is not ("index" or "images"))
             {
                 names.Add(name);
             }
@@ -428,10 +444,14 @@ public static class ResultsFile
         // greater length can only mean the two runs were not about the same room
         // (a simplified copy, say). Keeping the shorter answer is then both the
         // useful choice and the honest one.
+        // An equal result that measured its memory replaces one from before
+        // bytes per state was recorded, so results.xlsx can show what it took.
         bool better = run.Moves > 0
                       && (existing.Moves == 0
                           || run.Moves < existing.Moves
-                          || (run.Moves == existing.Moves && run.Proven && !existing.Proven));
+                          || (run.Moves == existing.Moves && run.Proven && !existing.Proven)
+                          || (run.Moves == existing.Moves && run.Proven == existing.Proven
+                              && run.BytesPerState > 0 && existing.BytesPerState <= 0));
 
         if (better)
         {
@@ -439,8 +459,11 @@ public static class ResultsFile
             runs[level] = run;
             runs[level].Bound = keptBound;
         }
-        else if (run.Bound > existing.Bound)
+        else if (run.Bound > existing.Bound
+                 || (run.Bound == existing.Bound && existing.Moves == 0 && run.Growth > 0 && existing.Growth <= 0))
         {
+            // The same bound from a run that measured its growth is the more
+            // informative attempt: it is what results.xlsx estimates from.
             existing.Bound = run.Bound;
             if (existing.Moves == 0)
             {
@@ -452,7 +475,17 @@ public static class ResultsFile
                 existing.Method = run.Method;
                 existing.Source = run.Source;
                 existing.Recorded = run.Recorded;
+                existing.Growth = run.Growth;
+                existing.BytesPerState = run.BytesPerState;
             }
+        }
+        else if (existing.Moves == 0 && existing.Growth <= 0 && run.Growth > 0)
+        {
+            // A run that fell just short of the recorded bound still measured how
+            // the search grows there; the estimate needs that more than the
+            // record needs it to be from the same run.
+            existing.Growth = run.Growth;
+            existing.BytesPerState = run.BytesPerState;
         }
     }
 
@@ -487,6 +520,8 @@ public static class ResultsFile
             r is null ? "" : r.Seconds.ToString("F1", numbers),
             r?.Status ?? "",
             r?.Recorded ?? "",
+            r is null || r.Growth <= 0 ? "" : r.Growth.ToString("0.0000", numbers),
+            r is null || r.BytesPerState <= 0 ? "" : r.BytesPerState.ToString("0.0", numbers),
         ];
 
         for (int i = 0; i < fields.Length; i++)

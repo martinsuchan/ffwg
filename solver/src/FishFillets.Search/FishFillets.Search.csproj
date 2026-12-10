@@ -9,6 +9,9 @@
     <IsAotCompatible>true</IsAotCompatible>
     <InvariantGlobalization>true</InvariantGlobalization>
     <OptimizationPreference>Speed</OptimizationPreference>
+    <!-- MemoryStatus P/Invokes GlobalMemoryStatusEx and K32GetProcessMemoryInfo; the
+         LibraryImport source generator emits unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +24,16 @@
          which is how a completeness leak gets located rather than guessed at. -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>FishFillets.Physics.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <!-- "ffsolve trace" with its distances option exports RelaxedDistance fields as ground truth
+         for the transformer/ tree (solver/docs/037). -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>ffsolve</_Parameter1>
+    </AssemblyAttribute>
+    <!-- `ffgame` (the agent harness, solver/docs/038) warns when a fish is walled in for
+         good, which is StuckAnalysis run on the current position. -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>ffgame</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
 
