@@ -226,7 +226,10 @@ fn state_store_refused_growth_runs_on_with_longer_chains() {
 
     assert_eq!(store.bucket_count(), 16);
     assert_eq!(store.count(), 1024);
-    assert_eq!(*asked.lock().unwrap(), [128i64; 6], "asked at 16, 32 ... 512");
+    // At 16 the gate is also asked for room to fill the doubled table to load
+    // 0.75: 8 more states of 17 bytes (4 link + 4 key + parent, cost,
+    // estimate, move); past that the reserve is 0 (solver/docs/047).
+    assert_eq!(*asked.lock().unwrap(), [128 + 8 * 17, 128, 128, 128, 128, 128], "asked at 16, 32 ... 512");
 
     for i in 0..1024 {
         let (index, added) = store.find_or_add(&key(i)).unwrap();

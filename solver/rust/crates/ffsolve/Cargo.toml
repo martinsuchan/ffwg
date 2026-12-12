@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 ff-physics.workspace = true
 ff-search.workspace = true
+miniz_oxide.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Globalization", "Win32_System_Threading"] }
@@ -28,6 +29,7 @@ workspace = true
 [dev-dependencies]
 ff-testkit.workspace = true
 libtest-mimic.workspace = true
+sha2.workspace = true
 
 [[test]]
 name = "estimate"
@@ -50,9 +52,17 @@ name = "deep_run"
 harness = false
 
 [[test]]
+name = "info_golden"
+harness = false
+
+[[test]]
 name = "dotnet_random"
 harness = false
 
 [[test]]
-name = "trace_parity"
+name = "trace_golden"
+harness = false
+
+[[test]]
+name = "corridor_cli"
 harness = false

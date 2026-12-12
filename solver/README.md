@@ -11,7 +11,7 @@ else. See [`docs/`](docs) for this tree's log, and the repo-root `docs/` for the
 port's.
 
 **Status:** the physics port is verified (all 81 recorded reference solutions
-replay to *Solved*). 16 levels are solved to **proven** optimality; 13 have
+replay to *Solved*). 18 levels are solved to **proven** optimality (music and steel since docs/047); 14 have
 solutions shorter than the archive's (Brian Raiter's *Fish Fillets Solution
 Archive*, kept in `legacy/solution/old/`). `ffsolve results` is the live scoreboard.
 
@@ -77,17 +77,30 @@ Native AOT on Linux needs `clang` and `zlib1g-dev` (`dotnet publish src/FishFill
 
 `rust/` is a 1:1 port of `ffsolve` to Rust ([docs/043](docs/043-2026-12-10-rust-port.md)).
 It takes the same commands and options, expands the same states, and writes the same files.
-It is about 1.2x faster on A\* (1.76x on physics) and fits about 13 % more states in the same
-RAM. Not ported: the editor, the harness, `--view`, `--macro`, `--items`, `--layouts`, and
-the xlsx workbooks. It writes the CSVs and leaves `results --rebuild` (C#) to refresh the
-workbooks. Needs Rust (`rust-toolchain.toml` pins the version). From the repo root:
+It was about 1.2x faster on A\* (1.76x on physics) at the port and fits about 13 % more
+states in the same RAM; the Rust-only pass of [docs/045](docs/045-2026-12-11-rust-performance-pass.md)
+added 1.22x serially and 2x at 12 threads, and the physics pass of
+[docs/046](docs/046-2026-12-11-rust-physics-pass.md) another 1.5x serially (same counts, same states per GB).
+The memory pass of [docs/047](docs/047-2026-12-12-rust-memory-pass.md) keeps the counts but
+stores states in a smaller key (position tables, a shared table of item layouts) and a
+leaner store: 1.5x to 3.3x more states in the same budget (serial ~5 % slower, 12 threads 4–9 % faster).
+Not ported: the editor, the harness, `--view`, `--macro`, `--items` and `--layouts`.
+Since [docs/048](docs/048-2026-12-12-rust-workbooks.md) it writes the xlsx workbooks too,
+on every save, as C# does. Needs Rust (`rust-toolchain.toml` pins the version). From the repo root:
 
 ```
 scripts\build-solver-rs.ps1                 # build + tests + verify smoke, this machine's target
 scripts\build-solver-rs.ps1 -Target all     # win-arm64, win-x64, linux-arm64, linux-x64
 scripts\compare-solvers.ps1                 # interleaved C# vs Rust benchmark (-Mode suite|physics|long)
 solver\rust\target\<triple>\release\ffsolve-rs.exe solve society --memory max
+solver\rust\target\<triple>\release\ffsolve-rs.exe solve steel --corridor --no-record   # A* only near the best known solution
 ```
+
+Rust only: `solve <level> --corridor [--margin N] [--corridor-from FILE.lua] [--corridor-json PATH]`
+searches the level narrowed to the cells its best known solution uses (grown by `--margin`,
+default 1; the rest walled off). A heuristic, not a proof: never recorded in results.csv, and
+the answer is replayed on the original level and kept only if it solves it
+([docs/044](docs/044-2026-12-10-corridor-search.md)).
 
 Linux binaries are cross-built with `cargo-zigbuild` (needs `zig`, glibc 2.28 or newer)
 and run as `./ffsolve-rs` with the same commands. API and port notes are in

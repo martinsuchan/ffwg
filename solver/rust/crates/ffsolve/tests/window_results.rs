@@ -1,14 +1,10 @@
-//! Port of `WindowResultsTests.cs` (the CSV parts): solver/docs/window-results.csv,
+//! Port of `WindowResultsTests.cs`: solver/docs/window-results.csv and .xlsx,
 //! the window optimiser's record, kept apart from results.csv. One row per
 //! level, window, stride and bound, replaced when that round is run again.
-//!
-//! Dropped with the workbook: the assertions on window-results.xlsx (sheet
-//! names "levels"/"rounds" and the levels sheet's now/covered/complete
-//! up to/largest window/limited cells and their colours).
 
 mod common;
 
-use common::TempDir;
+use common::{TempDir, sheet_cells, xlsx_part};
 use ff_testkit::{Trial, case, run};
 use ffsolve::window_results::{WindowResults, WindowRound};
 
@@ -43,8 +39,10 @@ fn main() {
 
     trials.push(case(format!("{CLASS}::Rounds_RoundTrip_AreReplacedByKey_AndTheLevelsSheetSumsThemUp"), || {
         let dir = TempDir::new("", "ffwg-window-results-");
+        let facts = |level: &str| if level == "pavement" { (500, 512) } else { (402, 432) };
         WindowResults::record_in(
             dir.path(),
+            &facts,
             [
                 round("pavement", 40, 512, Some(37), Some(0), "2026-11-21"),
                 round("pavement", 44, 512, None, Some(2), "2026-11-21"),
@@ -53,7 +51,8 @@ fn main() {
         )
         .unwrap();
         // Run again: the same key replaces the row, it is not added.
-        WindowResults::record_in(dir.path(), [round("pavement", 44, 498, None, Some(1), "2026-11-22")]).unwrap();
+        WindowResults::record_in(dir.path(), &facts, [round("pavement", 44, 498, None, Some(1), "2026-11-22")])
+            .unwrap();
 
         let rows = WindowResults::load(dir.path()).unwrap();
         assert_eq!(rows.len(), 3);
@@ -73,6 +72,24 @@ fn main() {
         // Sorted by level, then window (C# Save's order).
         let order: Vec<(&str, i32)> = rows.iter().map(|r| (r.level.as_str(), r.window)).collect();
         assert_eq!(order, [("hanoi", 72), ("pavement", 40), ("pavement", 44)]);
+
+        let xlsx = std::fs::read(WindowResults::xlsx_path(dir.path())).unwrap();
+        let book = xlsx_part(&xlsx, "xl/workbook.xml");
+        assert!(book.contains(
+            "<sheet name=\"levels\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"rounds\" sheetId=\"2\" r:id=\"rId2\"/>"
+        ));
+
+        let levels = sheet_cells(&xlsx_part(&xlsx, "xl/worksheets/sheet1.xml"));
+        // Sorted by level: hanoi, then pavement. Columns: level, best, bundled, now, covered, largest window...
+        assert_eq!(levels["A2"].value, "hanoi");
+        assert_eq!(levels["A3"].value, "pavement");
+        assert_eq!(levels["D3"].value, "498", "now: the shortest any round reached");
+        assert_eq!(levels["D3"].s.as_deref(), Some("5"), "498 beats the hall of fame's 500: green");
+        assert_eq!(levels["D2"].s.as_deref(), Some("2"), "432 trails 402: plain");
+        assert_eq!(levels["E3"].value, "37", "covered: the longest stretch a finished round proved");
+        assert_eq!(levels["F3"].value, "44", "complete up to: every window of 44 was searched");
+        assert_eq!(levels["G3"].value, "44", "the largest window tried");
+        assert_eq!(levels["I3"].value, "1", "its windows stopped at a limit");
     }));
 
     // A note edited by hand may hold a ';'. The row must still load, or the

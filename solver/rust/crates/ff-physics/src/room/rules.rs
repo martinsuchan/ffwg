@@ -38,21 +38,15 @@ pub enum OnCond {
 }
 
 impl Room {
-    /// Applies the move decided last round (Rules::occupyNewPos()).
+    /// Applies the move decided last round (Rules::freeOldPos() and
+    /// Rules::occupyNewPos() in one: see [`Room::step_masked`]).
     pub(crate) fn occupy_new_pos(&mut self, model: usize) {
         let m = &mut self.models[model];
         m.touch_dir = Dir::No;
-        if m.dir != Dir::No {
+        let dir = m.dir;
+        if dir != Dir::No {
             m.pushing = false;
-            m.x = m.x.wrapping_add(m.dir.x() as i16);
-            m.y = m.y.wrapping_add(m.dir.y() as i16);
-            self.mask(model);
-        }
-    }
-
-    pub(crate) fn free_old_pos(&mut self, model: usize) {
-        if self.models[model].dir != Dir::No {
-            self.unmask(model);
+            self.step_masked(model, dir);
         }
     }
 
@@ -197,7 +191,7 @@ impl Room {
             return false;
         }
 
-        self.unmask(model);
+        self.hide(model);
         let mut result = false;
         let resist = self.get_resist(model, Dir::Down);
         let end = self.arena.top();
@@ -210,7 +204,7 @@ impl Room {
         }
 
         self.arena.close(resist);
-        self.mask(model);
+        self.unhide(model);
         result
     }
 
@@ -270,7 +264,7 @@ impl Room {
     }
 
     fn collect_pads_into(&mut self, model: usize) {
-        self.unmask(model);
+        self.hide(model);
         let resist = self.get_resist(model, Dir::Down);
         let end = self.arena.top();
         for i in resist.start..end {
@@ -283,7 +277,7 @@ impl Room {
         }
 
         self.arena.close(resist);
-        self.mask(model);
+        self.unhide(model);
     }
 
     #[inline(always)]
@@ -298,7 +292,7 @@ impl Room {
     }
 
     fn collect_who_is_falling_into(&mut self, model: usize) {
-        self.unmask(model);
+        self.hide(model);
         let resist = self.get_resist(model, Dir::Up);
         let end = self.arena.top();
         for i in resist.start..end {
@@ -313,7 +307,7 @@ impl Room {
         }
 
         self.arena.close(resist);
-        self.mask(model);
+        self.unhide(model);
     }
 
     #[inline(always)]
@@ -329,7 +323,7 @@ impl Room {
     }
 
     fn collect_who_is_heavier_into(&mut self, model: usize, power: Weight) {
-        self.unmask(model);
+        self.hide(model);
         let resist = self.get_resist(model, Dir::Up);
         let end = self.arena.top();
         for i in resist.start..end {
@@ -344,7 +338,7 @@ impl Room {
         }
 
         self.arena.close(resist);
-        self.mask(model);
+        self.unhide(model);
     }
 
     // ---------------------------------------------------------- pushing --
@@ -352,7 +346,7 @@ impl Room {
     /// Everything resisting us in `dir` would retreat before a push of `power` (Rules::canMoveOthers()).
     pub(crate) fn can_move_others(&mut self, model: usize, dir: Dir, power: Weight) -> bool {
         let mut result = true;
-        self.unmask(model);
+        self.hide(model);
         let resist = self.get_resist(model, dir);
         let end = self.arena.top();
         let should_go_out = self.should_go_out(model);
@@ -370,7 +364,7 @@ impl Room {
         }
 
         self.arena.close(resist);
-        self.mask(model);
+        self.unhide(model);
         result
     }
 
@@ -390,7 +384,7 @@ impl Room {
 
     /// Commits the move for us and everything we push (Rules::moveDirBrute()).
     pub(crate) fn move_dir_brute(&mut self, model: usize, dir: Dir) {
-        self.unmask(model);
+        self.hide(model);
         let resist = self.get_resist(model, dir);
         let end = self.arena.top();
         for i in resist.start..end {
@@ -403,7 +397,7 @@ impl Room {
 
         self.arena.close(resist);
         self.models[model].dir = dir;
-        self.mask(model);
+        self.unhide(model);
     }
 
     /// Tries to move. Only sets [`crate::ModelState::dir`] - the position is
@@ -417,11 +411,16 @@ impl Room {
 
         // Blocked. Two special cases before recording a plain touch, matching
         // Rules::actionMoveDir's canMoveOthers -> touchSpec -> setTouched.
-        if self.touch_spec(model, dir) {
+        // Without a plug in the level no model's out_dir is ever set, so
+        // touch_spec cannot fire and is skipped.
+        if self.has_plugs && self.touch_spec(model, dir) {
             return true;
         }
 
-        self.set_touched(model, dir);
+        if self.record_touches {
+            self.set_touched(model, dir);
+        }
+
         false
     }
 
@@ -464,7 +463,7 @@ impl Room {
     fn set_touched(&mut self, model: usize, dir: Dir) {
         self.models[model].touch_dir = dir;
         if !self.is_wall(model) {
-            self.unmask(model);
+            self.hide(model);
             let resist = self.get_resist(model, dir);
             let end = self.arena.top();
             for i in resist.start..end {
@@ -475,7 +474,7 @@ impl Room {
             }
 
             self.arena.close(resist);
-            self.mask(model);
+            self.unhide(model);
         }
     }
 

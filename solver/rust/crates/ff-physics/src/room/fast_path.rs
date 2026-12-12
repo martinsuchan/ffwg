@@ -30,7 +30,7 @@
 //! freshness - is identical, which the physics digest test checks over random
 //! walks on every level.
 
-use super::Room;
+use super::{Room, is_inside};
 use crate::enums::{Action, Dir, Weight};
 
 impl Room {
@@ -108,11 +108,7 @@ impl Room {
                 return None;
             }
 
-            self.unmask(model);
-            let m = &mut self.models[model];
-            m.x = m.x.wrapping_add(dir.x() as i16);
-            m.y = m.y.wrapping_add(dir.y() as i16);
-            self.mask(model);
+            self.step_masked(model, dir);
             self.finish_fast_move();
             return Some(false);
         }
@@ -146,6 +142,31 @@ impl Room {
         let (dx, dy) = (dir.x(), dir.y());
         let (width, height) = (self.width, self.height);
 
+        if is_inside(shape, x + dx, y + dy, width, height) && is_inside(shape, x, y - 1, width, height) {
+            // Every probe below is in range, and a probe that lands on one of
+            // the fish's own marks reads the fish, which passes both tests; so
+            // only the leading edge (the cells it moves into) and the top edge
+            // (what rests on it) can fail (solver/docs/046).
+            let origin = y * width + x;
+            for &offset in self.edge_offsets[model][dir as usize - 1].iter() {
+                // SAFETY: the shape one step along `dir` lies inside the room
+                // (is_inside), and offset is one of its cells.
+                if unsafe { *self.field.get_unchecked((origin + offset) as usize) } as i32 != Room::EMPTY {
+                    return false;
+                }
+            }
+
+            for &offset in self.edge_offsets[model][Dir::Up as usize - 1].iter() {
+                // SAFETY: the same for the shape one cell up.
+                let above = unsafe { *self.field.get_unchecked((origin + offset) as usize) } as i32;
+                if above != Room::EMPTY && !self.is_wall(above as usize) {
+                    return false;
+                }
+            }
+
+            return self.no_way_out_changes(model, dx, dy);
+        }
+
         for k in 0..shape.mark_count() {
             // Into open water only: anything else is a push or a refusal.
             let nx = x + shape.mark_x[k] as i32 + dx;
@@ -170,8 +191,14 @@ impl Room {
             }
         }
 
-        // Nobody's way out may change: not the fish's at its new place, and not
-        // that of another goal model it might have been blocking.
+        self.no_way_out_changes(model, dx, dy)
+    }
+
+    /// Nobody's way out may change: not the fish's at its new place, and not
+    /// that of another goal model it might have been blocking.
+    #[inline(always)]
+    fn no_way_out_changes(&self, model: usize, dx: i32, dy: i32) -> bool {
+        let (width, height) = (self.width, self.height);
         for &goal in self.goal_models.iter() {
             let g = &self.models[goal];
             if g.is_lost {

@@ -34,7 +34,7 @@ name = "output_plug_heuristic"
 harness = false
 
 [[test]]
-name = "heuristic_parity"
+name = "heuristic_golden"
 harness = false
 
 [[test]]
@@ -49,6 +49,10 @@ harness = false
 name = "state_key_codec"
 harness = false
 
+[[test]]
+name = "codec_golden"
+harness = false
+
 [lints]
 workspace = true
 
@@ -58,10 +62,6 @@ harness = false
 
 [[test]]
 name = "parallel_solver"
-harness = false
-
-[[test]]
-name = "micro_baseline_parity"
 harness = false
 
 [[test]]
@@ -133,9 +133,13 @@ name = "solution_diff"
 harness = false
 
 [[test]]
-name = "solution_parity"
+name = "smooth_golden"
 harness = false
 
 [[test]]
-name = "window_parity"
+name = "window_golden"
+harness = false
+
+[[test]]
+name = "corridor"
 harness = false

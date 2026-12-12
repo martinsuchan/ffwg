@@ -86,6 +86,16 @@ impl LevelLoader {
     pub fn parse(text: &str) -> serde_json::Result<LevelJson> {
         serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(text))
     }
+
+    /// Level JSON as the export writes it (camelCase, one-space indent), for
+    /// levels the solver derives (`solve --corridor-json`).
+    pub fn to_json(level: &LevelJson) -> String {
+        let mut bytes = Vec::new();
+        let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");
+        let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, formatter);
+        level.serialize(&mut serializer).expect("a LevelJson always serializes");
+        String::from_utf8(bytes).expect("serde_json writes UTF-8")
+    }
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {

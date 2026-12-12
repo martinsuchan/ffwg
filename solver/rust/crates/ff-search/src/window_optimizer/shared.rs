@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use ff_physics::{Dir, GoalKind, Level, Room, RoomSnapshot, Shape, UnitDef};
+use ff_physics::{Dir, GoalKind, Level, Room, RoomSnapshot, UnitDef};
 
 use super::{AtomicBlock, WindowError, WindowHeuristic, WindowOptions};
 use crate::item_symmetry::ItemSymmetry;
@@ -35,7 +35,8 @@ pub(super) struct Shared {
     pub walls: Vec<bool>,
     /// The mobile models that are not fish.
     pub item_models: Vec<usize>,
-    pub item_shapes: Vec<Shape>,
+    /// Per item, the largest x and y at which it is wholly inside the room (at least 0).
+    pub item_max: Vec<(i32, i32)>,
     /// For each item (an index into `item_models`), the items whose target it may end on.
     pub item_twins: Vec<Arc<[usize]>>,
     /// Per-window budget of thread processor time (100 ns ticks); `i64::MAX` for none.
@@ -43,6 +44,9 @@ pub(super) struct Shared {
     /// Per-window memory budget in bytes; `i64::MAX` for none.
     pub window_memory_limit: i64,
     pub symbols: Vec<char>,
+    /// Per entry of `symbols`, the key slot of the fish it moves (four
+    /// symbols per fish; the block's token has none).
+    pub fish_slot: Vec<Option<usize>>,
     /// Per entry of `symbols`: whether a window may use it; `None` = all.
     pub allowed: Option<Vec<bool>>,
     /// The symbols a window's own moves may use (the block's token included); `None` = all.
@@ -65,7 +69,7 @@ pub(super) struct Shared {
 impl Shared {
     pub fn new(level: &Arc<Level>, reduction: LevelReduction, options: &WindowOptions) -> Result<Shared, WindowError> {
         let mobile = reduction.mobile_models.clone();
-        let mut codec = StateKeyCodec::new(level, &mobile);
+        let mut codec = StateKeyCodec::legacy(level, &mobile);
         codec.set_canonical(options.merge_identical_items);
         let window_ticks = options.window_time_limit.map_or(i64::MAX, |t| (t.as_nanos() / 100) as i64);
         let window_memory_limit = options.window_memory_limit.unwrap_or(i64::MAX);
@@ -177,7 +181,13 @@ impl Shared {
         let fish: HashSet<usize> = fish_models.iter().copied().collect();
         let item_models: Vec<usize> = mobile.iter().copied().filter(|m| !fish.contains(m)).collect();
         let slot_of: HashMap<usize, usize> = item_models.iter().enumerate().map(|(i, &m)| (m, i)).collect();
-        let item_shapes = item_models.iter().map(|&m| level.models[m].shape.clone()).collect();
+        let item_max = item_models
+            .iter()
+            .map(|&m| {
+                let shape = &level.models[m].shape;
+                ((level.width - shape.w).max(0), (level.height - shape.h).max(0))
+            })
+            .collect();
         let is_block_item = item_models.iter().map(|&m| block_item_models.as_ref().is_some_and(|b| b[m])).collect();
         let mut item_twins: Vec<Arc<[usize]>> = (0..item_models.len()).map(|i| Arc::from(vec![i])).collect();
         if options.merge_identical_items {
@@ -189,6 +199,13 @@ impl Shared {
             }
         }
 
+        let fish_slot = (0..symbols.len())
+            .map(|i| {
+                let fish = level.units[i / 4].model;
+                mobile.iter().position(|&m| m == fish)
+            })
+            .collect();
+
         Ok(Shared {
             level: level.clone(),
             reduction,
@@ -199,10 +216,11 @@ impl Shared {
             fish_leave_anywhere,
             walls,
             item_models,
-            item_shapes,
+            item_max,
             item_twins,
             window_ticks,
             window_memory_limit,
+            fish_slot,
             symbols,
             allowed,
             window_symbols,

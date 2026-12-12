@@ -19,6 +19,8 @@ pub mod known_window;
 pub mod power_throttling;
 pub mod results_estimate;
 pub mod results_file;
+pub mod results_workbook;
+pub mod sheet_writer;
 pub mod window_results;
 pub mod windows_locale;
 
@@ -28,6 +30,9 @@ use std::path::Path;
 use ff_physics::Corpus;
 
 use cli::{CommandResult, take_option};
+
+#[doc(hidden)]
+pub use commands::info::info_text;
 
 /// Runs one command line (`args` without the program name, command first) and
 /// returns the process exit code.
@@ -141,7 +146,13 @@ SOLVE
                            on item-heavy rooms; gives up "shortest". ~5
             [--out FILE] [--progress SECONDS] [--quiet] [--no-record]
             (--macro, --items, --layouts and --view* are C# ffsolve only)
-  ffsolve-rs solve --all            every level with a reference solution
+            [--corridor]   search only a corridor around the best known
+                           solution: cells a fish or moving item ever
+                           occupies, grown by --margin, the rest walled
+                           off (docs/044). Not recorded; the answer is
+                           replayed on the level; no proof for the level
+            [--margin N] (1)  [--corridor-from FILE.lua]  [--corridor-json PATH]
+  ffsolve-rs solve --all           every level with a reference solution
   ffsolve-rs solve --levels-list a,b,c just these
             [--parallel N] (default min(cores,4) - memory binds first)
             [--threads N]  per level (default 1 - levels run side by side)
@@ -195,8 +206,7 @@ IMPROVE
                            a rerun skips what it covers
             [--resume]     start from --out if it holds a solution
             [--no-window-record]  do not add the rounds to
-                           docs/window-results.csv (the .xlsx is left to
-                           C# ffsolve results --rebuild)
+                           docs/window-results.csv (and .xlsx)
             [--window-log FILE]  one line per window searched, to the
                            console and appended to FILE as CSV: outcome,
                            bound reached, nodes, stored states, seconds
@@ -225,9 +235,8 @@ IMPROVE
 INSPECT
   ffsolve-rs results [--unsolved]   what has been solved, and how close
                                     the bound got on what has not
-            [--rebuild]   refresh docs/results.csv from the corpus
-                          (the .xlsx views are not written: run C#
-                          `ffsolve results --rebuild` to refresh them)
+            [--rebuild]   refresh docs/results.csv, window-results.csv
+                          and their .xlsx views from the corpus
             [--separator culture|comma|semicolon|tab]
                           rewrite it with that field separator; "culture"
                           is the local Windows one, which is what Excel

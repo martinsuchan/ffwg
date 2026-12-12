@@ -62,6 +62,22 @@ pub struct ModelState {
     pub death_rounds_left: u8,
 }
 
+impl ModelState {
+    /// The state key's flags byte ([`crate::Room::write_state_key_for`]):
+    /// is_left | is_alive<<1 | is_out<<2 | is_lost<<3 | busy<<4 |
+    /// (out_capacity & 3)<<5.
+    #[inline(always)]
+    pub fn key_flags(&self) -> u8 {
+        (self.is_left as u8)
+            | ((self.is_alive as u8) << 1)
+            | ((self.is_out as u8) << 2)
+            | ((self.is_lost as u8) << 3)
+            | ((self.busy as u8) << 4)
+            // windoze's output plug turns into a normal item as it is used up.
+            | (((self.out_capacity as u8) & 3) << 5)
+    }
+}
+
 /// The immutable half of a model: what the level file declared. Shared by every
 /// Room built from the same [`crate::Level`], so search threads and snapshots
 /// never copy it.

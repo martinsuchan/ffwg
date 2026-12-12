@@ -14,8 +14,7 @@
 //! $env:UPDATE_BASELINE=1; cargo test --release -p ff-search --test micro_baseline
 //! ```
 //!
-//! and commit the CSV diff. (`micro_baseline_parity` separately checks exact
-//! equality with the C# file.)
+//! and commit the CSV diff.
 
 mod common;
 

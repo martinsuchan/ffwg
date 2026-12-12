@@ -9,6 +9,11 @@
 //! only, so always) unless `--no-record`: the level's own row, plus, for a
 //! hand-simplified level whose answer replays on its source, the source's row
 //! (unproven, no bound).
+//!
+//! `--corridor` (solver/docs/044) runs the same A* on the level narrowed to a
+//! corridor around its best known solution (ff-search `corridor`): never
+//! recorded, the answer replayed on the original level, no optimality claim
+//! for the level.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -17,11 +22,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ff_physics::{Corpus, Level, LevelLoader, Room, SolutionValidator};
+use ff_search::corridor::Corridor;
 use ff_search::level_reduction::LevelReduction;
 use ff_search::memory_guard::MemoryGuard;
 use ff_search::solver::{PartialOrderMode, SolveOptions, Solver};
 
-use crate::cli::{CommandResult, has_flag, pad_left, pad_right, parse_int, parse_long, take_option};
+use crate::cli::{
+    CommandResult, has_flag, pad_left, pad_right, parse_int, parse_long, read_all_text, read_saved_moves, take_option,
+};
 use crate::format::{cs_round, fixed, n0};
 use crate::results_file::{LevelResult, ResultsFile, today_utc};
 use crate::{errln, outln};
@@ -52,6 +60,12 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
         }
     }
 
+    let corridor_mode = has_flag(args, "--corridor");
+    if corridor_mode && (all || list.is_some()) {
+        errln!("--corridor runs on one level (not with --all or --levels-list)");
+        return Ok(2);
+    }
+
     if all || list.is_some() {
         return solve_batch(corpus, args, list);
     }
@@ -70,13 +84,56 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
     let seconds = take_option(args, "--seconds").and_then(parse_int).unwrap_or(0);
     let out_path = take_option(args, "--out");
     let quiet = has_flag(args, "--quiet");
-    let record = !has_flag(args, "--no-record");
+    // results.csv holds plain A* over the real level (solver/docs/042): a
+    // corridor run is never recorded.
+    let record = !has_flag(args, "--no-record") && !corridor_mode;
 
-    let level = Arc::new(corpus.load_level(name)?);
-    let known = corpus.try_read_solution(name);
-    let reduction = LevelReduction::verified(&level, known.as_deref())?;
-
+    let mut level = Arc::new(corpus.load_level(name)?);
+    let mut known = corpus.try_read_solution(name);
     let raw = LevelLoader::load_file(corpus.level_path(name))?;
+
+    // --corridor: search the level narrowed around a known solution instead.
+    let original = Arc::clone(&level);
+    let mut corridor: Option<(Corridor, String)> = None;
+    if corridor_mode {
+        let (moves, source) = match take_option(args, "--corridor-from") {
+            Some(file) => {
+                let moves = read_saved_moves(&read_all_text(file)?).ok_or_else(|| format!("{file}: no saved_moves"))?;
+                (moves, file.to_string())
+            }
+            None => match known.clone() {
+                Some(moves) => (moves, "legacy/solution".to_string()),
+                None => {
+                    errln!(
+                        "--corridor needs a known solution of '{name}': none in legacy/solution (pass --corridor-from <file.lua>)"
+                    );
+                    return Ok(2);
+                }
+            },
+        };
+
+        let margin = match take_option(args, "--margin") {
+            None => 1,
+            Some(text) => match parse_int(text) {
+                Some(m) if m >= 0 => m,
+                _ => {
+                    errln!("--margin needs a whole number of cells, 0 or more (got '{text}')");
+                    return Ok(2);
+                }
+            },
+        };
+
+        let built = Corridor::build(&raw, &level, &moves, margin)?;
+        if let Some(path) = take_option(args, "--corridor-json") {
+            std::fs::write(path, LevelLoader::to_json(&built.json))?;
+        }
+
+        level = Arc::clone(&built.level);
+        known = Some(moves);
+        corridor = Some((built, source));
+    }
+
+    let reduction = LevelReduction::verified(&level, known.as_deref())?;
     let partial_order = match take_option(args, "--partial-order") {
         Some("pairwise") => PartialOrderMode::Pairwise,
         Some("sleep") | Some("") => PartialOrderMode::SleepSets,
@@ -90,7 +147,23 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
     let skip_reversals = !has_flag(args, "--no-skip-reversals");
 
     outln!("level      {name} ({}x{})", level.width, level.height);
-    report_original_solution(corpus, raw.source_level.as_deref(), &level);
+    if let Some((c, source)) = &corridor {
+        outln!(
+            "corridor   margin {} from {source}: kept {}/{} water cells, {}/{} items move, {} frozen, +{} wall cells",
+            c.margin,
+            c.kept_water_cells,
+            c.water_cells,
+            c.moved_items,
+            c.items,
+            c.frozen.len(),
+            c.wall_cells
+        );
+        if let Some(path) = take_option(args, "--corridor-json") {
+            outln!("           written to {path}");
+        }
+    } else {
+        report_original_solution(corpus, raw.source_level.as_deref(), &level);
+    }
     outln!("reduction  {reduction}");
     outln!(
         "search     per-symbol A*, weight {weight}, {}{}{}{}{}{}",
@@ -175,6 +248,24 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
 
     let length = moves.chars().count();
 
+    // A corridor's walls can hold up what the real level lets fall: the answer
+    // counts only if it replays on the original.
+    if let Some((c, _)) = &corridor {
+        let on_original = SolutionValidator::validate(&mut Room::new(Arc::clone(&original))?, moves);
+        if !on_original.solved {
+            outln!(
+                "source     DOES NOT solve '{name}' ({}) - only valid inside the corridor, nothing saved",
+                on_original.error.as_deref().unwrap_or("played out unsolved")
+            );
+            outln!("solution   {length} moves in the corridor (margin {})", c.margin);
+            outln!();
+            outln!("{moves}");
+            return Ok(1);
+        }
+
+        outln!("source     also solves '{name}' - the corridor's answer is a solution of the level");
+    }
+
     // A hand-simplified level is a search aid, not the game: replay the answer
     // on the level it came from.
     if let Some(origin) = raw.source_level.as_deref()
@@ -235,10 +326,14 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
         format!("  ({} longer than the bundled {reference})", length - reference)
     };
 
-    outln!(
-        "solution   {length} moves - verified{}{compared}",
-        if result.optimal { ", PROVABLY SHORTEST" } else { ", not proven optimal" }
-    );
+    let optimality = match (&corridor, result.optimal) {
+        (Some((c, _)), true) => {
+            format!(", shortest within the corridor (margin {}) - no proof for the level", c.margin)
+        }
+        (None, true) => ", PROVABLY SHORTEST".to_string(),
+        (_, false) => ", not proven optimal".to_string(),
+    };
+    outln!("solution   {length} moves - verified{optimality}{compared}");
     outln!();
     outln!("{moves}");
 

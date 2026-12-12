@@ -1,7 +1,7 @@
 //! Wave 2a checks of the search's containers (not a C# test file): StateStore
-//! (find-or-add, fields, growth, a refusing growth gate, clear, hash),
-//! BucketQueue order and accounting, StateSet with sleep sets, StateKeyEdit,
-//! GrowthEstimate.
+//! (find-or-add, fields, growth, a refusing growth gate, clear; the hash
+//! values are pinned by `codec_golden`), BucketQueue order and accounting,
+//! StateSet with sleep sets, StateKeyEdit, GrowthEstimate.
 
 use std::sync::{Arc, Mutex};
 
@@ -26,7 +26,6 @@ fn main() {
         case("StateStore::refused_growth_runs_on_with_longer_chains", refused_growth),
         case("StateStore::clear_keeps_capacity_and_forgets_keys", clear_small_and_large),
         case("StateStore::memory_bytes_counts_capacity", memory_bytes),
-        case("StateStore::hash_is_pinned", hash_pinned),
         case("StateStore::is_send_and_sync", || {
             fn check<T: Send + Sync>() {}
             check::<StateStore>();
@@ -196,7 +195,9 @@ fn refused_growth() {
 
     assert_eq!(16, store.bucket_count());
     assert_eq!(1024, store.count());
-    assert_eq!(vec![128i64; 6], *asked.lock().unwrap(), "asked at 16, 32 ... 512");
+    // At 16 also room to fill the doubled table to load 0.75: 8 states of 17
+    // bytes; past that the reserve is 0 (solver/docs/047).
+    assert_eq!(vec![128 + 8 * 17, 128, 128, 128, 128, 128], *asked.lock().unwrap(), "asked at 16, 32 ... 512");
 
     for i in 0..1024 {
         let (index, added) = store.find_or_add(&key4(i)).unwrap();
@@ -258,21 +259,6 @@ fn memory_bytes() {
     store.find_or_add(&[0u8; 16]).unwrap();
     assert_eq!(4096 * 4 + 16384 * (4 * 2 + 2 * 2 + 1 + 16), store.memory_bytes());
 }
-
-fn hash_pinned() {
-    // Values from the C# StateStore.Hash (scratch console, see the wave 2a report).
-    for (key, expected) in hash_vectors() {
-        assert_eq!(expected, StateStore::hash(&key), "key {key:?}");
-    }
-}
-
-/// (key, C# hash) pairs; the keys are 0, 1, ..., len-1 for a range of lengths.
-fn hash_vectors() -> Vec<(Vec<u8>, u32)> {
-    HASHES.iter().enumerate().map(|(len, &h)| ((0..len as u8).collect(), h)).collect()
-}
-
-/// C# `StateStore.Hash(new byte[] { 0, 1, ..., n-1 })` for n = 0..=20.
-const HASHES: [u32; 21] = include!("data/csharp_hashes.in");
 
 fn bucket_fifo() {
     let mut q = BucketQueue::new();

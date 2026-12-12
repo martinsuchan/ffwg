@@ -30,7 +30,8 @@ impl From<TryReserveError> for OutOfMemory {
 }
 
 /// Asked before the bucket array doubles, with the bytes the new array takes
-/// (C# `Func<long, bool>`). `Send + Sync` so the store can be shared read-only
+/// plus room to fill it to load 0.75 (C# `Func<long, bool>`, which is asked for
+/// the array alone; solver/docs/047). `Send + Sync` so the store can be shared read-only
 /// with the parallel workers.
 pub type GrowthGate = Box<dyn FnMut(i64) -> bool + Send + Sync>;
 
@@ -53,14 +54,18 @@ pub type GrowthGate = Box<dyn FnMut(i64) -> bool + Send + Sync>;
 pub struct StateStore {
     key_size: usize,
 
-    /// 1-based chain link into the same index space, 0 = end
-    next: Vec<Box<[u32; CHUNK_SIZE]>>,
     parent: Vec<Box<[i32; CHUNK_SIZE]>>,
     cost: Vec<Box<[u16; CHUNK_SIZE]>>,
     estimate: Vec<Box<[u16; CHUNK_SIZE]>>,
     moves: Vec<Box<[u8; CHUNK_SIZE]>>,
-    /// CHUNK_SIZE * key_size bytes each
-    keys: Vec<Box<[u8]>>,
+    /// CHUNK_SIZE records of `stride` bytes each: the 1-based chain link into
+    /// the same index space (u32 LE, 0 = end), then the key. Link and key
+    /// share a record so a chain step touches one cache line, not two.
+    records: Vec<Box<[u8]>>,
+    /// `4 + key_size`
+    stride: usize,
+    /// Whether `estimate` and `moves` are kept (see [`lean`](Self::lean)).
+    extras: bool,
 
     /// 1-based index of the first state in each chain, 0 = empty
     buckets: Box<[u32]>,
@@ -78,16 +83,25 @@ impl StateStore {
         StateStore::with_buckets(key_size, 1 << 12)
     }
 
+    /// A store without the estimate and move columns (3 bytes a state less): the
+    /// A* solver keeps both in its queue entries instead and rebuilds the path
+    /// by replay (solver/docs/047). [`estimate`](Self::estimate),
+    /// [`move_code`](Self::move_code) and their setters panic on it.
+    pub fn lean(key_size: usize) -> StateStore {
+        StateStore { extras: false, ..StateStore::new(key_size) }
+    }
+
     /// `initial_buckets` must be a power of two.
     pub fn with_buckets(key_size: usize, initial_buckets: usize) -> StateStore {
         StateStore {
             key_size,
-            next: Vec::new(),
+            stride: key_size + 4,
+            extras: true,
             parent: Vec::new(),
             cost: Vec::new(),
             estimate: Vec::new(),
             moves: Vec::new(),
-            keys: Vec::new(),
+            records: Vec::new(),
             buckets: vec![0u32; initial_buckets].into_boxed_slice(),
             mask: initial_buckets.wrapping_sub(1),
             count: 0,
@@ -105,7 +119,8 @@ impl StateStore {
     }
 
     /// Asked before the bucket array doubles, with the bytes the new array takes
-    /// (the old one is still held while it is filled). None always grows. On
+    /// (the old one is still held while it is filled) plus the states that
+    /// would fill it to load 0.75 (solver/docs/047). None always grows. On
     /// false the table stays as it is and keeps filling at a load factor above
     /// one, and the gate is asked again only once the count doubles again
     /// (`Lease::can_grow`, solver/docs/041).
@@ -167,15 +182,16 @@ impl StateStore {
         }
 
         let index = self.count;
-        if (index >> SHIFT) >= self.keys.len() {
+        if (index >> SHIFT) >= self.records.len() {
             self.add_chunk()?;
         }
 
-        let ks = self.key_size;
-        let offset = (index & MASK) * ks;
-        self.keys[index >> SHIFT][offset..offset + ks].copy_from_slice(key);
         let b = hash as usize & self.mask;
-        self.next[index >> SHIFT][index & MASK] = self.buckets[b];
+        let head = self.buckets[b];
+        let offset = (index & MASK) * self.stride;
+        let record = &mut self.records[index >> SHIFT][offset..offset + self.stride];
+        record[..4].copy_from_slice(&head.to_le_bytes());
+        record[4..].copy_from_slice(key);
         self.buckets[b] = (index + 1) as u32;
         self.count += 1;
 
@@ -184,9 +200,8 @@ impl StateStore {
 
     #[inline]
     pub fn key(&self, index: usize) -> &[u8] {
-        let ks = self.key_size;
-        let offset = (index & MASK) * ks;
-        &self.keys[index >> SHIFT][offset..offset + ks]
+        let offset = (index & MASK) * self.stride + 4;
+        &self.records[index >> SHIFT][offset..offset + self.key_size]
     }
 
     #[inline]
@@ -230,10 +245,30 @@ impl StateStore {
         self.moves[index >> SHIFT][index & MASK] = value;
     }
 
+    /// Starts loading `hash`'s bucket slot into the cache (a hint, no effect on results).
+    #[inline(always)]
+    pub fn prefetch_bucket(&self, hash: u32) {
+        prefetch(self.buckets.as_ptr().wrapping_add(hash as usize & self.mask));
+    }
+
+    /// Starts loading the first record of `hash`'s chain: worth it once the bucket
+    /// slot itself is in the cache ([`prefetch_bucket`](Self::prefetch_bucket) earlier).
+    #[inline(always)]
+    pub fn prefetch_chain(&self, hash: u32) {
+        let head = self.buckets[hash as usize & self.mask] as usize;
+        if head != 0 {
+            let i = head - 1;
+            // In range: a chain link is a 1-based index below count.
+            prefetch(self.records[i >> SHIFT].as_ptr().wrapping_add((i & MASK) * self.stride));
+        }
+    }
+
     /// Bytes held at current capacity, growth headroom included (exactly C#'s figure).
     pub fn memory_bytes(&self) -> i64 {
         (self.buckets.len() as i64 * 4)
-            + (self.keys.len() as i64 * CHUNK_SIZE as i64 * ((4 * 2) + (2 * 2) + 1 + self.key_size as i64))
+            + (self.records.len() as i64
+                * CHUNK_SIZE as i64
+                * ((4 * 2) + 2 + if self.extras { 2 + 1 } else { 0 } + self.key_size as i64))
     }
 
     /// # Safety
@@ -241,8 +276,11 @@ impl StateStore {
     #[inline(always)]
     unsafe fn next_unchecked(&self, index: usize) -> u32 {
         debug_assert!(index < self.count);
-        // SAFETY: index < count, so its chunk exists; the chunk is CHUNK_SIZE long.
-        unsafe { *self.next.get_unchecked(index >> SHIFT).get_unchecked(index & MASK) }
+        // SAFETY: index < count, so its chunk exists and holds its record.
+        unsafe {
+            let record = self.records.get_unchecked(index >> SHIFT).as_ptr().add((index & MASK) * self.stride);
+            u32::from_le(std::ptr::read_unaligned(record as *const u32))
+        }
     }
 
     /// Key comparison. Up to 16 bytes (most levels) it is two overlapping
@@ -255,7 +293,8 @@ impl StateStore {
         debug_assert!(index < self.count && probe.len() == self.key_size);
         let size = self.key_size;
         // SAFETY: index < count, so its chunk exists and holds CHUNK_SIZE keys.
-        let stored = unsafe { self.keys.get_unchecked(index >> SHIFT).as_ptr().add((index & MASK) * size) };
+        let stored =
+            unsafe { self.records.get_unchecked(index >> SHIFT).as_ptr().add((index & MASK) * self.stride + 4) };
         let a = probe.as_ptr();
         if (8..=16).contains(&size) {
             // SAFETY: both sides hold `size` >= 8 bytes.
@@ -271,27 +310,29 @@ impl StateStore {
     }
 
     fn add_chunk(&mut self) -> Result<(), OutOfMemory> {
-        let chunks = self.keys.len() + 1;
-        self.next.try_reserve(1)?;
+        let chunks = self.records.len() + 1;
         self.parent.try_reserve(1)?;
         self.cost.try_reserve(1)?;
-        self.estimate.try_reserve(1)?;
-        self.moves.try_reserve(1)?;
-        self.keys.try_reserve(1)?;
+        self.records.try_reserve(1)?;
+        if self.extras {
+            self.estimate.try_reserve(1)?;
+            self.moves.try_reserve(1)?;
+        }
 
-        let next = zeroed_chunk::<u32>()?;
         let parent = zeroed_chunk::<i32>()?;
         let cost = zeroed_chunk::<u16>()?;
-        let estimate = zeroed_chunk::<u16>()?;
-        let moves = zeroed_chunk::<u8>()?;
-        let keys = zeroed(CHUNK_SIZE * self.key_size)?;
-        self.next.push(next);
+        let records = zeroed(CHUNK_SIZE * self.stride)?;
+        if self.extras {
+            let estimate = zeroed_chunk::<u16>()?;
+            let moves = zeroed_chunk::<u8>()?;
+            self.estimate.push(estimate);
+            self.moves.push(moves);
+        }
+
         self.parent.push(parent);
         self.cost.push(cost);
-        self.estimate.push(estimate);
-        self.moves.push(moves);
-        self.keys.push(keys);
-        debug_assert_eq!(self.keys.len(), chunks);
+        self.records.push(records);
+        debug_assert_eq!(self.records.len(), chunks);
         Ok(())
     }
 
@@ -299,10 +340,17 @@ impl StateStore {
     #[inline(never)]
     fn try_grow_buckets(&mut self) -> Result<(), OutOfMemory> {
         let len = self.buckets.len();
+        // The gate is asked for the new array plus room to fill it to load
+        // 0.75 (solver/docs/047). A doubling the budget could take but not
+        // fill strands half a table: refused, the old one keeps filling past
+        // load 1, every byte holding a state, and the gate is asked again at
+        // twice the count (where that reserve is 0, as C# asks).
+        let per_state = (self.stride + 4 + 2 + if self.extras { 3 } else { 0 }) as i64;
+        let reserve = (len as i64 * 3 / 2 - self.count as i64).max(0) * per_state;
         let allowed = len < MAX_BUCKETS
             && match self.growth_gate.as_mut() {
                 None => true,
-                Some(gate) => gate(len as i64 * 2 * 4),
+                Some(gate) => gate(len as i64 * 2 * 4 + reserve),
             };
         if allowed {
             self.grow_buckets()?;
@@ -320,7 +368,9 @@ impl StateStore {
 
         for i in 0..self.count {
             let b = Self::hash(self.key(i)) as usize & self.mask;
-            self.next[i >> SHIFT][i & MASK] = self.buckets[b];
+            let head = self.buckets[b];
+            let offset = (i & MASK) * self.stride;
+            self.records[i >> SHIFT][offset..offset + 4].copy_from_slice(&head.to_le_bytes());
             self.buckets[b] = (i + 1) as u32;
         }
 
@@ -359,6 +409,24 @@ impl StateStore {
         hash ^= hash >> 33;
         (hash & 0x7FFFFFFF) as u32
     }
+}
+
+/// A data prefetch hint (PRFM PLDL1KEEP / PREFETCHT0). Never faults, so any
+/// address will do; it changes timing only.
+#[inline(always)]
+pub fn prefetch<T>(p: *const T) {
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: PRFM is a hint: it reads nothing architecturally and cannot fault.
+    unsafe {
+        std::arch::asm!("prfm pldl1keep, [{0}]", in(reg) p, options(nostack, preserves_flags, readonly));
+    }
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: as above, PREFETCHT0 cannot fault.
+    unsafe {
+        std::arch::x86_64::_mm_prefetch(p as *const i8, std::arch::x86_64::_MM_HINT_T0);
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    let _ = p;
 }
 
 /// A zeroed boxed slice, or `OutOfMemory` instead of aborting.

@@ -3,18 +3,17 @@
 //! reconstruct it. These cover a write that mangles a field and a merge that
 //! throws away a better result.
 //!
-//! Not ported (results.xlsx is C#'s job): `TheWorkbookShowsOfficialLevelsFormatted`
-//! and `SavingAlsoWritesTheWorkbook`. Rust-only: `RecordWaitsForTheLock`, the
-//! lock-file protocol shared with C#.
+//! Rust-only: `RecordWaitsForTheLock`, the lock-file protocol shared with C#.
 
 mod common;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use common::{close, temporary_corpus};
+use common::{close, sheet_cells, temporary_corpus, xlsx_part};
 use ff_testkit::{Trial, case, corpus, run};
-use ffsolve::results_file::{LevelResult, ResultsFile, Runs};
+use ffsolve::results_file::{LevelResult, ResultsFile, ResultsRow, Runs};
+use ffsolve::results_workbook::ResultsWorkbook;
 
 const CLASS: &str = "ResultsFileTests";
 
@@ -63,6 +62,92 @@ fn main() {
         assert!(close(run.seconds, back.seconds, 0.05));
         assert_eq!(back.status, run.status);
         assert_eq!(back.recorded, run.recorded);
+    }));
+
+    // Every save also writes results.xlsx: official levels only, typed cells,
+    // a frozen header, an AutoFilter, a green "our" where we hold the best
+    // known solution (and a green "bundled" where the archive's already is),
+    // and the same bytes for the same table.
+    trials.push(case(format!("{CLASS}::TheWorkbookShowsOfficialLevelsFormatted"), || {
+        let run = |moves| LevelResult {
+            moves,
+            proven: true,
+            method: "astar".into(),
+            bound: moves,
+            expanded: 22_581_029,
+            stored: 23_552_378,
+            seconds: 105.2,
+            status: "solved & <checked>".into(),
+            recorded: "2026-08-15".into(),
+            ..Default::default()
+        };
+        let row = |name: &str, branch: &str, best, bundled, moves, order, is_derived| ResultsRow {
+            name: name.into(),
+            branch: branch.into(),
+            best,
+            bundled,
+            run: Some(run(moves)),
+            order,
+            is_derived,
+            ..Default::default()
+        };
+        let rows = vec![
+            row("record", "Fish House", 170, 175, 163, 1, false),
+            row("behind", "Fish House", 100, 100, 110, 2, false),
+            row("record-simple", "", 170, 0, 163, 1, true),
+            row("hand-made", "", 0, 0, 12, i32::MAX, false),
+        ];
+
+        let first = ResultsWorkbook::write(&rows);
+        assert_eq!(first, ResultsWorkbook::write(&rows), "the same table should give the same bytes");
+        for part in ["[Content_Types].xml", "xl/workbook.xml", "xl/styles.xml", "xl/worksheets/sheet1.xml"] {
+            xlsx_part(&first, part);
+        }
+
+        let sheet = xlsx_part(&first, "xl/worksheets/sheet1.xml");
+        assert!(sheet.contains("<pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/>"));
+        // Header + the two official levels; the simplified copy and the custom room are left out.
+        assert!(sheet.contains("<autoFilter ref=\"A1:Q3\"/>"));
+
+        let cells = sheet_cells(&sheet);
+        let header: Vec<&str> = (0..17).map(|i| cells[&format!("{}1", (b'A' + i) as char)].value.as_str()).collect();
+        assert_eq!(
+            header,
+            [
+                "name", "branch", "best", "bundled", "our", "width", "height", "items", "proven", "bound", "bound %",
+                "expanded", "stored", "time", "memory", "status", "recorded"
+            ]
+        );
+
+        assert_eq!(cells["A2"].value, "record");
+        assert_eq!(cells["A3"].value, "behind");
+        // Counts are numbers (no t= attribute) in the thousands-separator style.
+        assert_eq!(cells["L2"].value, "22581029");
+        assert_eq!(cells["L2"].t, None);
+        assert_eq!(cells["L2"].s.as_deref(), Some("2"));
+        assert_eq!(cells["N2"].value, "1.8 min");
+        assert_eq!(cells["N2"].s.as_deref(), Some("7"), "a proven level's time is green");
+        // 2026-08-15 as an Excel date serial.
+        assert_eq!(cells["Q2"].value, "46249");
+        assert_eq!(cells["P2"].value, "solved & <checked>");
+        // The bound as a share of the shortest known solution, in the percent style:
+        // 163 of our 163 (shorter than the record 170); 110 of the record 100.
+        assert_eq!(cells["K2"].value, "1");
+        assert_eq!(cells["K3"].value, "1.1");
+        assert_eq!(cells["K2"].s.as_deref(), Some("6"));
+        // Green where our 163 beats the record 170; plain where 110 trails 100.
+        assert_eq!(cells["E2"].s.as_deref(), Some("5"));
+        assert_eq!(cells["E3"].s.as_deref(), Some("2"));
+        // The same for the bundled solution: 175 trails the record 170, 100 equals the record 100.
+        assert_eq!(cells["D2"].s.as_deref(), Some("2"));
+        assert_eq!(cells["D3"].s.as_deref(), Some("5"));
+    }));
+
+    trials.push(case(format!("{CLASS}::SavingAlsoWritesTheWorkbook"), || {
+        let (corpus, _root) = temporary_corpus();
+        let solved = LevelResult { moves: 10, status: "solved".into(), method: "astar".into(), ..Default::default() };
+        ResultsFile::save(&corpus, &one("test-level", solved), None).unwrap();
+        assert!(ResultsWorkbook::path_for(corpus.docs_dir()).is_file(), "a save should write the workbook too");
     }));
 
     trials.push(case(format!("{CLASS}::SavingKeepsThePreviousTableAsABackup"), || {

@@ -2,16 +2,15 @@
 //! memory estimates results.xlsx extrapolates from it (solver/docs/042), plus
 //! the window optimiser's deep runs, which go to window-results only.
 //!
-//! `WindowResults_DeepRow_IsNotCoverage` read its verdict from the workbook's
-//! "levels" sheet, which the Rust port does not write; here it checks the CSV
-//! the sheet is built from (both rows kept, the deep one marked by stride 0).
+//! `WindowResults_DeepRow_IsNotCoverage` checks both the CSV (both rows
+//! kept, the deep one marked by stride 0) and the workbook's "levels" sheet.
 
 mod common;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use common::{TempDir, close, temporary_corpus};
+use common::{TempDir, close, sheet_cells, temporary_corpus, xlsx_part};
 use ff_search::growth_estimate::GrowthEstimate;
 use ff_search::level_reduction::LevelReduction;
 use ff_search::solver::{SolveOptions, Solver};
@@ -304,8 +303,10 @@ fn main() {
 
     add("WindowResults_DeepRow_IsNotCoverage", || {
         let dir = TempDir::new("", "ffwg-window-results-");
+        let facts = |_: &str| (1541, 1999);
         WindowResults::record_in(
             dir.path(),
+            &facts,
             [
                 WindowRound::new(
                     "map",
@@ -365,6 +366,14 @@ fn main() {
              map;40;4;full;1999;1999;500;500;0;0;0;37;;;;1000;10.0;;2026-11-21\n\
              map;120;0;full;1999;1997;30;27;1;2;0;;;;8;5000;50.0;deep;2026-11-22\n"
         );
+
+        let xlsx = std::fs::read(WindowResults::xlsx_path(dir.path())).unwrap();
+        let cells = sheet_cells(&xlsx_part(&xlsx, "xl/worksheets/sheet1.xml"));
+        assert_eq!(cells["D2"].value, "1997", "now: the deep run shortened it");
+        assert_eq!(cells["E2"].value, "37", "covered: from the full round only");
+        assert_eq!(cells["F2"].value, "40", "complete up to: not the deep run's 120");
+        assert_eq!(cells["G2"].value, "40", "largest window: of the full rounds");
+        assert_eq!(cells["K2"].value, "2", "both rows count as rounds");
     });
 
     run(trials);

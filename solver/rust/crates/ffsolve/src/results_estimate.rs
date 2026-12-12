@@ -8,8 +8,8 @@
 //! `ratio = growth^(target - bound)`; memory is `stored x ratio x bytes per
 //! state`, time is `seconds x ratio`. Orders of magnitude, not schedules.
 //!
-//! The Rust port writes no workbook; this is kept so the figures stay
-//! available (and tested) where the CLI wants them.
+//! [`ResultsWorkbook`](crate::results_workbook::ResultsWorkbook) writes them
+//! into results.xlsx.
 
 use crate::format::{cs_round, custom};
 use crate::results_file::ResultsRow;

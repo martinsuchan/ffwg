@@ -46,6 +46,22 @@ impl RoomSnapshot {
     }
 }
 
+/// A model's state as the level file declares it.
+pub(crate) fn declared_state(def: &crate::model_state::ModelDef) -> ModelState {
+    ModelState {
+        x: def.x,
+        y: def.y,
+        weight: def.weight,
+        is_alive: def.is_alive,
+        is_left: def.is_left,
+        out_dir: def.out_dir,
+        out_capacity: def.out_capacity,
+        dir: Dir::No,
+        touch_dir: Dir::No,
+        ..ModelState::default()
+    }
+}
+
 impl Room {
     /// Model slots, the border included (C# internal `SlotCount`).
     #[doc(hidden)]
@@ -126,13 +142,7 @@ impl Room {
             destination[offset + 1] = (m.x >> 8) as u8;
             destination[offset + 2] = m.y as u8;
             destination[offset + 3] = (m.y >> 8) as u8;
-            destination[offset + 4] = (m.is_left as u8)
-                | ((m.is_alive as u8) << 1)
-                | ((m.is_out as u8) << 2)
-                | ((m.is_lost as u8) << 3)
-                | ((m.busy as u8) << 4)
-                // windoze's output plug turns into a normal item as it is used up.
-                | (((m.out_capacity as u8) & 3) << 5);
+            destination[offset + 4] = m.key_flags();
         }
     }
 
@@ -221,9 +231,7 @@ impl Room {
             }
         }
 
-        self.last_action = Action::No;
-        self.last_impact = Weight::None;
-        self.last_dead_count = 0;
+        self.declare_settled();
     }
 
     /// Copies out the mutable state of `models`, so a move can be undone with
@@ -248,12 +256,74 @@ impl Room {
     /// TouchDir, OutDepth, the ReadyTo* flags - so unlike a key rebuild there is
     /// no question of what a settled state leaves behind.
     pub fn restore_mobile_from(&mut self, snapshot: &[ModelState], models: &[usize]) {
+        assert!(snapshot.len() >= models.len(), "snapshot shorter than the model set");
+        if models.len() > 64 {
+            self.restore_mobile_from_many(snapshot, models);
+            return;
+        }
+
+        // Unmask before any model is written back, so a model restored into a
+        // cell another one has not yet vacated cannot be clobbered. Which ones
+        // moved is a bit mask here (at most 64 models), not the scratch vector.
+        let mut moved: u64 = 0;
+        for (n, &index) in models.iter().enumerate() {
+            let (current, saved) = (&self.models[index], &snapshot[n]);
+            if current.x != saved.x || current.y != saved.y {
+                moved |= 1 << n;
+                self.unmask(index);
+            }
+        }
+
+        for (n, &index) in models.iter().enumerate() {
+            self.models[index] = snapshot[n];
+        }
+
+        while moved != 0 {
+            let n = moved.trailing_zeros() as usize;
+            moved &= moved - 1;
+            self.mask(models[n]);
+        }
+
+        self.declare_settled();
+    }
+
+    /// [`Room::restore_mobile_from`] after a fast move
+    /// ([`Room::last_move_was_fast`]) of the fish in slot `n` of `models`:
+    /// that fish is the only thing the move changed, so only its state is
+    /// copied back, and a step is undone on the grid by stepping back (the
+    /// edges only). Leaves the room exactly as restore_mobile_from would
+    /// (solver/docs/046).
+    pub fn restore_fish_from(&mut self, snapshot: &[ModelState], models: &[usize], n: usize) {
+        let index = models[n];
+        let saved = snapshot[n];
+        let (dx, dy) = (saved.x as i32 - self.models[index].x as i32, saved.y as i32 - self.models[index].y as i32);
+        let back = match (dx, dy) {
+            (0, 0) => Dir::No,
+            (0, -1) => Dir::Up,
+            (0, 1) => Dir::Down,
+            (-1, 0) => Dir::Left,
+            (1, 0) => Dir::Right,
+            _ => {
+                self.restore_mobile_from(snapshot, models);
+                return;
+            }
+        };
+
+        if back != Dir::No {
+            self.step_masked(index, back);
+        }
+
+        self.models[index] = saved;
+        self.declare_settled();
+    }
+
+    /// [`Room::restore_mobile_from`] for more than 64 models.
+    #[cold]
+    fn restore_mobile_from_many(&mut self, snapshot: &[ModelState], models: &[usize]) {
         if self.restore_moved.len() < models.len() {
             self.restore_moved = vec![false; models.len()];
         }
 
-        // Unmask before any model is written back, so a model restored into a
-        // cell another one has not yet vacated cannot be clobbered.
         for (n, &index) in models.iter().enumerate() {
             let differs = self.models[index].x != snapshot[n].x || self.models[index].y != snapshot[n].y;
             self.restore_moved[n] = differs;
@@ -272,25 +342,20 @@ impl Room {
             }
         }
 
+        self.declare_settled();
+    }
+
+    /// After a restore: the room is fresh.
+    #[inline(always)]
+    fn declare_settled(&mut self) {
         self.last_action = Action::No;
         self.last_impact = Weight::None;
         self.last_dead_count = 0;
     }
 
+    #[inline(always)]
     pub(crate) fn reset_model_to_declared(&mut self, index: usize) {
-        let def = &self.level.models[index];
-        self.models[index] = ModelState {
-            x: def.x,
-            y: def.y,
-            weight: def.weight,
-            is_alive: def.is_alive,
-            is_left: def.is_left,
-            out_dir: def.out_dir,
-            out_capacity: def.out_capacity,
-            dir: Dir::No,
-            touch_dir: Dir::No,
-            ..ModelState::default()
-        };
+        self.models[index] = self.declared[index];
     }
 
     fn decode_model(&mut self, index: usize, key: &[u8], slot: usize) {

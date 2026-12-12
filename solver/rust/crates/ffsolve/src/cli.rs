@@ -113,10 +113,7 @@ pub fn read_all_text(path: &str) -> Result<String, String> {
 
 /// C# `ReadSavedMoves`: the `saved_moves` string of a solution file's text, or `None`.
 pub fn read_saved_moves(text: &str) -> Option<String> {
-    let a = text.find("saved_moves")?;
-    let open = a + text[a..].find('\'')?;
-    let close = open + 1 + text[open + 1..].find('\'')?;
-    Some(text[open + 1..close].to_string())
+    ff_physics::corpus::parse_saved_moves(text)
 }
 
 /// The solution file format every command writes (C# `File.WriteAllText`, UTF-8, no BOM).

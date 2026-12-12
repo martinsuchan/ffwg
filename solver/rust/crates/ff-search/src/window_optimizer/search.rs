@@ -30,6 +30,8 @@ pub(super) struct WindowSearch {
     queue: BucketQueue,
     wide: Vec<u8>,
     compact: Vec<u8>,
+    /// The key of the node being expanded.
+    parent: Vec<u8>,
     goal: Vec<u8>,
     undo: Vec<ModelState>,
     goal_fish: Vec<(i32, i32, bool, bool)>,
@@ -84,12 +86,16 @@ fn oom<T>(r: Result<T, crate::state_store::OutOfMemory>) -> T {
 impl WindowSearch {
     pub fn new(shared: &Arc<Shared>) -> WindowSearch {
         let s = shared;
+        let mut room = Room::new(s.level.clone()).expect("the level loaded once already");
+        // Only the atomic block reads TouchDir (`AtomicBlock::try_play`).
+        room.set_record_touches(s.block.is_some());
         WindowSearch {
-            room: Room::new(s.level.clone()).expect("the level loaded once already"),
+            room,
             store: StateStore::new(s.codec.compact_size()),
             queue: BucketQueue::new(),
             wide: vec![0; s.reduction.state_key_size()],
             compact: vec![0; s.codec.compact_size()],
+            parent: vec![0; s.codec.compact_size()],
             goal: vec![0; s.codec.compact_size()],
             undo: vec![ModelState::default(); s.mobile.len()],
             goal_fish: vec![(0, 0, false, false); s.fish_models.len()],
@@ -244,7 +250,10 @@ impl WindowSearch {
 
         for i in 0..s.item_models.len() {
             let m = self.room.state(s.item_models[i]);
-            self.goal_items[i] = (m.x as i32, m.y as i32, m.is_out);
+            // Stored already clamped to where the item is wholly in the room (see
+            // item_bound); twins share their marks, so also their clamp.
+            let (max_x, max_y) = s.item_max[i];
+            self.goal_items[i] = ((m.x as i32).clamp(0, max_x), (m.y as i32).clamp(0, max_y), m.is_out);
         }
 
         self.goal_past_block = s
@@ -424,7 +433,8 @@ impl WindowSearch {
     fn expand(&mut self, node: usize, g: i32, limit: i32) {
         let s = &*self.s;
         let mobile = &s.mobile[..];
-        s.codec.decode(self.store.key(node), &mut self.wide);
+        self.parent.copy_from_slice(self.store.key(node));
+        s.codec.decode(&self.parent, &mut self.wide);
         self.room.restore_mobile(&self.wide, mobile);
         self.room.save_mobile(&mut self.undo, mobile);
 
@@ -491,8 +501,17 @@ impl WindowSearch {
                 continue;
             }
 
-            self.room.write_state_key_for(&mut self.wide, mobile);
-            s.codec.encode(&self.wide, &mut self.compact);
+            // A fast move changes the moving fish alone: the parent's key with
+            // that one slot rewritten (solver/docs/046).
+            let patched = !token
+                && self.room.last_move_was_fast()
+                && s.fish_slot[sym].is_some_and(|n| {
+                    self.compact.copy_from_slice(&self.parent);
+                    s.codec.patch_model(self.room.models(), n, &mut self.compact)
+                });
+            if !patched {
+                s.codec.encode_models(self.room.models(), &mut self.compact);
+            }
 
             // Neither fish can move again, or the turn kept only for the
             // last move: worth keeping only as the target itself.
@@ -586,32 +605,26 @@ impl WindowSearch {
             }
 
             let m = self.room.state(s.item_models[i]);
+            // Only the way inside the room costs moves: an item that touches the
+            // border slides out over it for free (going out), so both ends are
+            // clamped to where it is wholly in (the goals were clamped when set).
+            let (max_x, max_y) = s.item_max[i];
+            let x0 = (m.x as i32).clamp(0, max_x);
+            let y0 = (m.y as i32).clamp(0, max_y);
             let mut best = IMPOSSIBLE;
             for &t in s.item_twins[i].iter() {
-                let (gx, gy, g_out) = self.goal_items[t];
+                let (x1, y1, g_out) = self.goal_items[t];
                 let d = if m.is_out || g_out {
                     // Gone for good if out now; if it has to leave, no bound is claimed.
-                    if m.is_out == g_out {
-                        0
-                    } else if m.is_out {
-                        IMPOSSIBLE
-                    } else {
-                        0
-                    }
+                    if m.is_out && !g_out { IMPOSSIBLE } else { 0 }
                 } else {
-                    // Only the way inside the room costs moves: an item that
-                    // touches the border slides out over it for free (going
-                    // out), so both ends are clamped to where it is wholly in.
-                    let max_x = s.level.width - s.item_shapes[i].w;
-                    let max_y = s.level.height - s.item_shapes[i].h;
-                    let x0 = (m.x as i32).clamp(0, max_x.max(0));
-                    let x1 = gx.clamp(0, max_x.max(0));
-                    let y0 = (m.y as i32).clamp(0, max_y.max(0));
-                    let y1 = gy.clamp(0, max_y.max(0));
                     (x1 - x0).abs() + (y0 - y1).max(0)
                 };
 
                 best = best.min(d);
+                if best <= worst {
+                    break; // this item can no longer raise the maximum
+                }
             }
 
             worst = worst.max(best);

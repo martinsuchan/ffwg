@@ -75,8 +75,23 @@ pub struct Room {
     pads: ModelCollector,
     falling: ModelCollector,
     heavier: ModelCollector,
-    stoned: Box<[bool]>,
+    /// Models hidden from [`Room::get_resist`] for the length of a rules query
+    /// ([`Room::hide`]), one bit per slot; always 0 between queries and in
+    /// rooms of more than 64 slots, which hide by unmasking.
+    hidden: u64,
+    hide_by_bits: bool,
+    /// The fall fixpoint's state (`landslip`), indexed by a grid cell's
+    /// content + 1: `[0]` is empty water, `[m + 1]` whether model m is fixed
+    /// for this round's fall (a wall, alive, lost, the border, or stoned).
+    fall_fixed: Box<[bool]>,
     cell_offsets: Box<[Box<[i32]>]>,
+    /// Per model and direction (Up, Down, Left, Right): the grid offsets, from
+    /// the model's own anchor cell, of the cells one step that way from each
+    /// mark whose neighbour that way is not a mark of the shape - the leading
+    /// edge. [`Room::get_resist`] probes only these while the moved shape lies
+    /// inside the room: every other probed cell is the model's own, holding it
+    /// or nothing, and neither is pushed.
+    edge_offsets: Box<[[Box<[i32]>; 4]]>,
 
     width: i32,
     height: i32,
@@ -89,6 +104,12 @@ pub struct Room {
     last_dead_count: i32,
 
     use_fast_path: bool,
+    /// Whether a blocked move records TouchDir (`set_touched`); see
+    /// [`Room::set_record_touches`].
+    record_touches: bool,
+    /// Some model is an "output_DIR" plug (windoze): only then can a blocked
+    /// move go out through one (`touch_spec`).
+    has_plugs: bool,
     last_move_was_fast: bool,
     last_move_was_turn: bool,
 
@@ -99,6 +120,16 @@ pub struct Room {
     max_mark_x: Box<[i8]>,
     max_mark_y: Box<[i8]>,
     goal_models: Box<[usize]>,
+
+    /// The models whose goal is not `No` (all `is_solved` has to look at) and
+    /// those of them that must stay alive (all `is_solvable` has to look at),
+    /// in index order (solver/docs/046).
+    scored_models: Box<[usize]>,
+    living_goals: Box<[usize]>,
+
+    /// Every slot's state as the level file declares it (what
+    /// `reset_model_to_declared` writes), built once.
+    declared: Box<[ModelState]>,
 
     // Room.State.cs: which models a restore has to re-stamp (reused buffer).
     restore_moved: Vec<bool>,
@@ -132,6 +163,23 @@ impl Room {
     /// Builds the room and settles it ([`Room::reset`]). Errors if a model
     /// starts on an occupied cell or the load-time settle does not converge.
     pub fn new(level: Arc<Level>) -> Result<Room> {
+        let mut room = Self::unsettled(level);
+        room.try_reset()?;
+        Ok(room)
+    }
+
+    /// [`Room::new`] that calls `observe` once with every model masked at its
+    /// level-file position (before anything settles), then after every round
+    /// of the load-time settle. Used by the corridor search (ff-search
+    /// `corridor`) to see items that start unsupported and fall at load.
+    pub fn new_observed(level: Arc<Level>, observe: &mut dyn FnMut(&Room)) -> Result<Room> {
+        let mut room = Self::unsettled(level);
+        room.try_reset_with(observe)?;
+        Ok(room)
+    }
+
+    /// The room's buffers, before the first reset.
+    fn unsettled(level: Arc<Level>) -> Room {
         let width = level.width;
         let height = level.height;
         let border_index = level.border_index();
@@ -148,6 +196,24 @@ impl Room {
             })
             .collect();
 
+        let edge_offsets: Box<[[Box<[i32]>; 4]]> = level
+            .models
+            .iter()
+            .map(|def| {
+                let shape = &def.shape;
+                let marks: Vec<(i32, i32)> =
+                    (0..shape.mark_count()).map(|m| (shape.mark_x[m] as i32, shape.mark_y[m] as i32)).collect();
+                [Dir::Up, Dir::Down, Dir::Left, Dir::Right].map(|dir| {
+                    marks
+                        .iter()
+                        .map(|&(mx, my)| (mx + dir.x(), my + dir.y()))
+                        .filter(|cell| !marks.contains(cell))
+                        .map(|(cx, cy)| cy * width + cx)
+                        .collect()
+                })
+            })
+            .collect();
+
         let cells = (width.max(0) as usize) * (height.max(0) as usize);
         let mut room = Room {
             field: vec![Self::EMPTY as i16; cells].into_boxed_slice(),
@@ -156,8 +222,11 @@ impl Room {
             pads: ModelCollector::new(slots),
             falling: ModelCollector::new(slots),
             heavier: ModelCollector::new(slots),
-            stoned: vec![false; slots].into_boxed_slice(),
+            fall_fixed: vec![false; slots + 1].into_boxed_slice(),
+            hidden: 0,
+            hide_by_bits: slots <= 64,
             cell_offsets,
+            edge_offsets,
             width,
             height,
             border_index,
@@ -167,6 +236,8 @@ impl Room {
             step_count: 0,
             last_dead_count: 0,
             use_fast_path: true,
+            record_touches: true,
+            has_plugs: level.models.iter().any(|def| def.out_dir != Dir::No),
             last_move_was_fast: false,
             last_move_was_turn: false,
             min_mark_x: Box::new([]),
@@ -174,13 +245,17 @@ impl Room {
             max_mark_x: Box::new([]),
             max_mark_y: Box::new([]),
             goal_models: Box::new([]),
+            scored_models: (0..level.model_count()).filter(|&i| level.models[i].goal != GoalKind::No).collect(),
+            living_goals: (0..level.model_count())
+                .filter(|&i| matches!(level.models[i].goal, GoalKind::Escape | GoalKind::Alive))
+                .collect(),
+            declared: level.models.iter().map(state::declared_state).collect(),
             restore_moved: Vec::new(),
             level,
         };
 
         room.init_fast_path();
-        room.try_reset()?;
-        Ok(room)
+        room
     }
 
     /// The level this room plays.
@@ -203,6 +278,20 @@ impl Room {
 
     pub fn set_use_fast_path(&mut self, value: bool) {
         self.use_fast_path = value;
+    }
+
+    /// Whether a blocked move records which way it pushed (TouchDir on the
+    /// fish and everything dead it pushed against, legacy Rules::setTouched).
+    /// On by default, as in the game. No physics reads TouchDir (only a
+    /// level's Lua does, and the window optimiser's atomic block), so a search
+    /// that never reads it turns this off: a blocked move then costs only the
+    /// push test (solver/docs/046). Everything else stays identical.
+    pub fn record_touches(&self) -> bool {
+        self.record_touches
+    }
+
+    pub fn set_record_touches(&mut self, value: bool) {
+        self.record_touches = value;
     }
 
     /// Whether the last [`Room::apply_move`] took the fast path: a turn or an
@@ -286,6 +375,14 @@ impl Room {
     }
 
     fn try_reset(&mut self) -> Result<()> {
+        // A no-op observer monomorphises to the plain reset.
+        self.try_reset_with(|_| {})
+    }
+
+    /// The reset, calling `observe` once after the models are masked at their
+    /// level-file positions and then after every round of the load-time settle.
+    #[inline(always)]
+    fn try_reset_with<F: FnMut(&Room)>(&mut self, mut observe: F) -> Result<()> {
         self.field.fill(Self::EMPTY as i16);
         self.last_action = Action::No;
         self.last_impact = Weight::None;
@@ -317,7 +414,8 @@ impl Room {
         // load, before the player gets control (docs/019's "initial level-load
         // input freeze"). Doing it here is what lets apply_move() settle *after*
         // its move and still match the original's settle-before-move order.
-        self.try_settle_all()
+        observe(self);
+        self.try_settle_all_with(observe)
     }
 
     // ------------------------------------------------------------ Field --
@@ -399,12 +497,115 @@ impl Room {
         }
     }
 
+    /// Moves a model one cell along `dir`, grid included: `unmask`, step,
+    /// `mask`. With the shape inside the room at both places only the cells
+    /// that change are written: the leading edge gains the model, the trailing
+    /// edge (the leading edge the other way, seen from the new place) loses it
+    /// where it still holds it (solver/docs/046).
+    ///
+    /// Several models stepped one after another this way leave the same grid
+    /// as unmasking them all and then masking them all, as long as their new
+    /// places do not overlap (the rules never let them): a cell of a new place
+    /// is written by its model and never cleared again, since a clear only
+    /// takes a cell still holding the model clearing it; a vacated cell is
+    /// cleared by its model, as no one else writes it.
+    pub(crate) fn step_masked(&mut self, model: usize, dir: Dir) {
+        let shape = &self.level.models[model].shape;
+        let (x, y) = (self.models[model].x as i32, self.models[model].y as i32);
+        let (nx, ny) = (x + dir.x(), y + dir.y());
+        if dir != Dir::No
+            && is_inside(shape, x, y, self.width, self.height)
+            && is_inside(shape, nx, ny, self.width, self.height)
+        {
+            let value = model as i16;
+            let edge = dir as usize - 1; // Up, Down, Left, Right: the opposite is edge ^ 1
+            let (from, to) = (y * self.width + x, ny * self.width + nx);
+            let field = &mut self.field;
+            for &offset in self.edge_offsets[model][edge ^ 1].iter() {
+                // SAFETY: a cell of the shape at the old place, inside the room.
+                let cell = unsafe { field.get_unchecked_mut((to + offset) as usize) };
+                if *cell == value {
+                    *cell = Self::EMPTY as i16;
+                }
+            }
+
+            for &offset in self.edge_offsets[model][edge].iter() {
+                // SAFETY: a cell of the shape at the new place, inside the room.
+                unsafe {
+                    *field.get_unchecked_mut((from + offset) as usize) = value;
+                }
+            }
+
+            let m = &mut self.models[model];
+            m.x = nx as i16;
+            m.y = ny as i16;
+            return;
+        }
+
+        self.unmask(model);
+        let m = &mut self.models[model];
+        m.x = m.x.wrapping_add(dir.x() as i16);
+        m.y = m.y.wrapping_add(dir.y() as i16);
+        self.mask(model);
+    }
+
+    /// Takes a model out of what [`Room::get_resist`] sees until
+    /// [`Room::unhide`], as legacy's `unmask()` ... `mask()` pair around a
+    /// rules query does (which also keeps a recursion from coming back to a
+    /// model it is already in). The pair leaves the grid exactly as it was, so
+    /// a bit does the same without writing the grid (solver/docs/046). Rooms of
+    /// more than 64 slots unmask for real.
+    #[inline(always)]
+    pub(crate) fn hide(&mut self, model: usize) {
+        if self.hide_by_bits {
+            self.hidden |= 1 << model;
+        } else {
+            self.unmask(model);
+        }
+    }
+
+    /// Undoes [`Room::hide`].
+    #[inline(always)]
+    pub(crate) fn unhide(&mut self, model: usize) {
+        if self.hide_by_bits {
+            self.hidden &= !(1 << model);
+        } else {
+            self.mask(model);
+        }
+    }
+
+    /// Whether `resist` (a grid cell's content) is a model get_resist reports
+    /// for `model`: not water, not the model itself, not hidden.
+    #[inline(always)]
+    fn is_resist(&self, resist: i32, model: usize) -> bool {
+        resist != Self::EMPTY && resist != model as i32 && (self.hidden >> (resist as u32 & 63)) & 1 == 0
+    }
+
     /// Everything (other than this model) occupying the cells its shape would
     /// cover one step along `dir`. Port of MarkMask::getResist(); the returned
     /// frame must be closed by the caller - see [`ResistArena`].
     #[inline(always)]
     pub(crate) fn get_resist(&mut self, model: usize, dir: Dir) -> Frame {
-        let (x, y) = (self.models[model].x as i32 + dir.x(), self.models[model].y as i32 + dir.y());
+        let (ax, ay) = (self.models[model].x as i32, self.models[model].y as i32);
+        let (x, y) = (ax + dir.x(), ay + dir.y());
+        if dir != Dir::No && is_inside(&self.level.models[model].shape, x, y, self.width, self.height) {
+            // Only the leading edge (see `edge_offsets`), in mark order, so the
+            // frame lists the same models in the same order.
+            let origin = ay * self.width + ax;
+            let frame = self.arena.open();
+            for &offset in self.edge_offsets[model][dir as usize - 1].iter() {
+                // SAFETY: the shape moved one step along `dir` lies inside the
+                // room (is_inside), and offset is the cell one step along `dir`
+                // from one of its marks, so origin + offset is a cell of the room.
+                let resist = unsafe { *self.field.get_unchecked((origin + offset) as usize) } as i32;
+                if self.is_resist(resist, model) {
+                    self.arena.push(frame, resist as usize);
+                }
+            }
+
+            return frame;
+        }
+
         self.get_placed_resist(model, x, y)
     }
 
@@ -421,7 +622,7 @@ impl Room {
                 lx + shape.mark_x[m] as i32,
                 ly + shape.mark_y[m] as i32,
             );
-            if resist != Self::EMPTY && resist != model as i32 {
+            if self.is_resist(resist, model) {
                 self.arena.push(frame, resist as usize);
             }
         }
@@ -445,6 +646,15 @@ impl Room {
     /// A direction leading out of the room with nothing blocking, or [`Dir::No`] (MarkMask::getBorderDir()).
     pub(crate) fn get_border_dir(&mut self, model: usize) -> Dir {
         let (x, y) = (self.models[model].x as i32, self.models[model].y as i32);
+        // No mark on an edge row or column: nothing to test (solver/docs/046).
+        if x + self.min_mark_x[model] as i32 > 0
+            && y + self.min_mark_y[model] as i32 > 0
+            && x + (self.max_mark_x[model] as i32) < self.width - 1
+            && y + (self.max_mark_y[model] as i32) < self.height - 1
+        {
+            return Dir::No;
+        }
+
         let marks = self.level.models[model].shape.mark_count();
         for m in 0..marks {
             // Re-read per mark: can_move_others needs `&mut self`, so the shape
@@ -564,7 +774,8 @@ impl Room {
             return false;
         }
 
-        for i in 0..self.model_count() {
+        // A model without a goal is always satisfied.
+        for &i in self.scored_models.iter() {
             if !self.is_satisfy(i) {
                 return false;
             }
@@ -577,7 +788,8 @@ impl Room {
     /// false forever the moment a fish dies - both fish goals require alive - so
     /// this is the search's primary prune.
     pub fn is_solvable(&self) -> bool {
-        for i in 0..self.model_count() {
+        // Only an Escape or Alive goal can go wrong (is_wrong).
+        for &i in self.living_goals.iter() {
             if self.is_wrong(i) {
                 return false;
             }

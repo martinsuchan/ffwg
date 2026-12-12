@@ -27,7 +27,8 @@ pub(crate) fn info(corpus: &Corpus, args: &[String]) -> CommandResult {
 
 /// The full `info` output, one line per C# Console.WriteLine (each ended by a
 /// plain line feed here; the command prints them with [`crate::outln`]).
-pub(crate) fn info_text(level: &Level, room: &Room) -> String {
+/// Pinned for every level file by `tests/info_golden.rs`.
+pub fn info_text(level: &Level, room: &Room) -> String {
     let (mut light, mut heavy, mut fixed, mut fish) = (0, 0, 0, 0);
     for def in &level.models[..level.model_count()] {
         match def.weight {
@@ -95,29 +96,5 @@ mod tests {
              symbols    udlrUDLR  (branching factor 8)\ngoals      [5] fish_small=Escape  [6] fish_big=Escape  \n\
              settled    fresh=True solvable=True solved=False\n"
         );
-    }
-
-    /// The full comparison: FF_INFO_CS names a file holding C# `ffsolve info`
-    /// for every level file (any order, CRLF or LF). Skipped when unset.
-    #[test]
-    fn every_level_matches_csharp_dump() {
-        let Ok(path) = std::env::var("FF_INFO_CS") else {
-            return;
-        };
-
-        let dump = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
-        let mut expected: Vec<String> = dump.split("level      ").skip(1).map(|b| format!("level      {b}")).collect();
-        expected.sort();
-        let corpus = corpus();
-        let mut actual: Vec<String> = std::fs::read_dir(corpus.levels_dir())
-            .unwrap()
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
-            .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
-            .filter(|n| n != "index" && n != "images")
-            .map(|n| text(&corpus, &n))
-            .collect();
-        actual.sort();
-        assert_eq!(actual, expected);
     }
 }

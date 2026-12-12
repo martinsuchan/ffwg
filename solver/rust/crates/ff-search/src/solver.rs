@@ -43,9 +43,9 @@ use crate::growth_estimate::GrowthEstimate;
 use crate::level_reduction::LevelReduction;
 use crate::memory_guard::{Lease, MemoryGuard};
 use crate::relaxed_distance::RelaxedDistance;
-use crate::state_key_codec::StateKeyCodec;
+use crate::solver_key::SolverKey;
 use crate::state_store::{OutOfMemory, StateStore};
-use crate::stuck_detector::{Probe, StuckDetector, Verdict};
+use crate::stuck_detector::{Probe, StuckDetector, Verdict, VerdictHandle};
 use crate::work_heuristic::WorkHeuristic;
 
 /// Which redundant-ordering reduction to apply, if any (solver/docs/011).
@@ -182,6 +182,68 @@ const MOVE_SYMBOL: u8 = 0x3F;
 const MADE_BY_TURN: u8 = 0x40; // a fast turn on the spot
 const MADE_BY_FISH_STEP: u8 = 0x80; // a fast step: only the fish moved
 
+/// An open-list entry: the state, and the estimate and move code it was queued
+/// with. The store keeps neither (solver/docs/047); a state updated after its
+/// first push has its latest pair in [`Latest`], which every check reads, so
+/// the stale test, pathmax and the reversal see exactly what a store column
+/// would hold. 7 bytes.
+#[derive(Clone, Copy, Default)]
+#[repr(C, packed)]
+struct Open {
+    index: u32,
+    h: u16,
+    mv: u8,
+}
+
+impl Open {
+    #[inline]
+    fn index(self) -> usize {
+        self.index as usize
+    }
+}
+
+/// The latest estimate and move code of every state updated after it was
+/// first queued (a cheaper path found), flagged in a bitset so the common
+/// case - one push per state - never hashes.
+#[derive(Default)]
+struct Latest {
+    flags: Vec<u64>,
+    map: HashMap<u32, (u16, u8)>,
+}
+
+impl Latest {
+    fn clear(&mut self) {
+        self.flags.fill(0);
+        self.map.clear();
+    }
+
+    /// The entry's estimate and move code as they stand now.
+    #[inline]
+    fn of(&self, open: Open) -> (u16, u8) {
+        let i = open.index();
+        if self.flags.get(i >> 6).is_some_and(|w| w & (1 << (i & 63)) != 0) {
+            self.map[&(i as u32)]
+        } else {
+            (open.h, open.mv)
+        }
+    }
+
+    /// Records the values a state already in the store was queued again with.
+    fn update(&mut self, index: usize, h: u16, mv: u8) {
+        let w = index >> 6;
+        if w >= self.flags.len() {
+            self.flags.resize((w + 1).max(self.flags.len() * 2), 0);
+        }
+
+        self.flags[w] |= 1 << (index & 63);
+        self.map.insert(index as u32, (h, mv));
+    }
+
+    fn memory_bytes(&self) -> i64 {
+        (self.flags.capacity() * 8 + self.map.capacity() * (size_of::<(u32, (u16, u8))>() + 1)) as i64
+    }
+}
+
 /// C# `1 << s` on an `int` (the shift count is taken mod 32).
 #[inline]
 fn bit(s: usize) -> u32 {
@@ -197,7 +259,7 @@ pub struct Solver {
     key: Vec<u8>,
 
     store: StateStore,
-    codec: StateKeyCodec,
+    codec: SolverKey,
     compact: Vec<u8>,
     wide: Vec<u8>,
 
@@ -211,7 +273,8 @@ pub struct Solver {
     layout_scratch: Vec<u8>,
     last_layout: Option<Arc<WorkHeuristic>>,
 
-    stuck: StuckDetector,
+    /// Shared with the parallel loop's phase-1 job (solver/docs/045).
+    stuck: Arc<StuckDetector>,
     stuck_probe: Probe,
 
     work_penalty: i32,
@@ -232,7 +295,8 @@ pub struct Solver {
 
     undo: Vec<ModelState>,
     po: Vec<Node>,
-    queue: BucketQueue,
+    queue: BucketQueue<Open>,
+    latest: Latest,
 
     weight: f64,
     skip_reversals: bool,
@@ -256,11 +320,15 @@ impl Solver {
             None => LevelReduction::compute(level)?,
         };
 
-        let room = Room::new(Arc::clone(level))?;
+        let mut room = Room::new(Arc::clone(level))?;
+        room.set_record_touches(false); // nothing in A* reads TouchDir
         let mobile = reduction.mobile_models.clone();
         let key = vec![0u8; reduction.state_key_size()];
-        let codec = StateKeyCodec::new(level, &mobile);
-        let store = StateStore::new(codec.compact_size());
+        // The layout table (solver/docs/047); FFSOLVE_PLAIN_KEY=1 keeps the
+        // whole compact key per state, for comparisons.
+        let split = std::env::var_os("FFSOLVE_PLAIN_KEY").is_none();
+        let codec = SolverKey::new(level, &mobile, split);
+        let store = StateStore::lean(codec.compact_size());
         let compact = vec![0u8; codec.compact_size()];
         let wide = vec![0u8; reduction.state_key_size()];
 
@@ -304,7 +372,7 @@ impl Solver {
         let item_slots: Vec<usize> = (0..mobile.len()).filter(|&i| !unit_model.contains(&mobile[i])).collect();
         let unit_slots: Vec<usize> =
             unit_model.iter().map(|&m| mobile.iter().position(|&x| x == m).unwrap_or(usize::MAX)).collect();
-        let stuck = StuckDetector::new(level, &reduction, &mobile)?;
+        let stuck = Arc::new(StuckDetector::new(level, &reduction, &mobile)?);
         let stuck_probe = stuck.new_probe();
         let layout_len = item_slots.len() * 5 + unit_slots.len();
 
@@ -365,7 +433,8 @@ impl Solver {
             mode: PartialOrderMode::Off,
             tried: [Node::default(); 16],
             po: Vec::new(),
-            queue: BucketQueue::new(),
+            queue: BucketQueue::of(),
+            latest: Latest::default(),
             weight: 1.0,
             skip_reversals: false,
             layers: Vec::new(),
@@ -384,7 +453,11 @@ impl Solver {
     /// Bytes held by the search's own structures - store, partial-order nodes
     /// and open list - at their current capacity (C# `MemoryBytes`).
     pub fn memory_bytes(&self) -> i64 {
-        self.store.memory_bytes() + (self.po.len() as i64 * size_of::<Node>() as i64) + self.queue.memory_bytes()
+        self.store.memory_bytes()
+            + (self.po.len() as i64 * size_of::<Node>() as i64)
+            + self.queue.memory_bytes()
+            + self.latest.memory_bytes()
+            + self.codec.memory_bytes()
     }
 
     /// The last solve's growth per +1 of f (solver/docs/042), or 0 when f is no
@@ -541,11 +614,15 @@ impl Solver {
         self.stuck.clear();
         self.stuck_probe.reset();
         self.codec.set_canonical(options.merge_identical_items);
+        self.codec.clear();
         self.skip_reversals = options.skip_reversals && options.partial_order == PartialOrderMode::Off;
-        self.stuck.set_canonical(options.merge_identical_items);
+        Arc::get_mut(&mut self.stuck)
+            .expect("no phase-1 job outlives a solve")
+            .set_canonical(options.merge_identical_items);
         self.parallel.reset_probes();
         self.store.clear();
         self.queue.clear();
+        self.latest.clear();
         self.room.reset();
 
         if self.room.is_solved() {
@@ -598,16 +675,26 @@ impl Solver {
         let (start_index, _) = self.store.find_or_add(&self.compact)?;
         self.store.set_parent(start_index, -1);
         self.store.set_cost(start_index, 0);
-        self.store.set_estimate(start_index, start_guide.min(u16::MAX as i32) as u16);
+        let start_guide = start_guide.min(u16::MAX as i32) as u16;
         if self.mode != PartialOrderMode::Off {
             self.ensure_po(start_index);
             self.po[start_index] = Node { mover: NO_MOVER, mv: 0, ..Node::default() };
         }
 
-        let start_priority = self.priority(0, self.store.estimate(start_index) as i32);
-        self.queue.push(start_index as u32, start_priority);
+        let start_priority = self.priority(0, start_guide as i32);
+        self.queue.push(Open { index: start_index as u32, h: start_guide, mv: 0 }, start_priority);
 
-        if options.threads > 1 && self.mode == PartialOrderMode::Off && self.work_penalty <= 0 {
+        // Plain A* at weight 1 takes the batched loop on one thread too: simulating
+        // a batch first and merging it afterwards lets the merge prefetch the store
+        // ahead (solver/docs/045), about 1.15x serially, with the same counts as
+        // the loop below. Above weight 1 the batches change the order (a child can
+        // land below the current bucket), so one thread keeps the loop below, which
+        // also serves the partial-order reductions and the toll.
+        // Deviation from C#: the time limit is checked per batch, not per expansion.
+        if (options.threads > 1 || options.weight <= 1.0)
+            && self.mode == PartialOrderMode::Off
+            && self.work_penalty <= 0
+        {
             return self.solve_parallel(options, stopwatch);
         }
 
@@ -619,12 +706,13 @@ impl Solver {
         // Lowest f first. A push below the current bucket - possible above
         // weight 1, or with the toll - pulls the cursor back (BucketQueue).
         while let Some((node, f)) = self.queue.try_pop() {
-            let node_index = node as usize;
+            let node_index = node.index();
             let g = self.store.cost(node_index) as i32;
+            let (node_h, node_mv) = self.latest.of(node);
 
             // A state reached again more cheaply is updated in place and queued
             // again; the older, dearer queue entry is now stale.
-            if self.priority(g, self.store.estimate(node_index) as i32) != f {
+            if self.priority(g, node_h as i32) != f {
                 continue;
             }
 
@@ -656,19 +744,19 @@ impl Solver {
             expanded += 1;
 
             let sleep: u8 = if self.mode == PartialOrderMode::SleepSets { self.po[node_index].sleep } else { 0 };
-            let reversal: i32 = if self.skip_reversals { self.reversal(node_index) } else { -1 };
+            let reversal: i32 = if self.skip_reversals { reversal_of(node_mv) } else { -1 };
             let mut done: u8 = 0;
             let mut restore_needed = false;
             self.room.save_mobile(&mut self.undo, &self.mobile);
 
             // The parent's stuck verdict, for every child that only moved a
             // fish: same items, same layout, same verdict.
-            let parent_verdict: Option<Arc<Verdict>> = if self.stuck_active {
+            let parent_verdict: Option<VerdictHandle> = if self.stuck_active {
                 Some(self.stuck.layout_verdict(&self.room, &self.wide, &mut self.stuck_probe))
             } else {
                 None
             };
-            let parent_estimate = self.store.estimate(node_index) as i32;
+            let parent_estimate = node_h as i32;
 
             for s in 0..self.symbols.len() {
                 // A sleeping move is skipped here, before the physics runs.
@@ -793,14 +881,17 @@ impl Solver {
 
                 self.store.set_parent(child_index, node_index as i32);
                 self.store.set_cost(child_index, (g + 1) as u16);
-                self.store.set_estimate(child_index, guide as u16);
-                self.store.set_move_code(child_index, move_code(s, &self.room));
+                let mv = move_code(s, &self.room);
+                if !added {
+                    self.latest.update(child_index, guide as u16, mv);
+                }
+
                 if self.mode != PartialOrderMode::Off {
                     self.ensure_po(child_index);
                     self.po[child_index] = child;
                 }
 
-                self.queue.push(child_index as u32, child_f);
+                self.queue.push(Open { index: child_index as u32, h: guide as u16, mv }, child_f);
             }
 
             self.report_progress(options, stopwatch, expanded, f, &mut next_report);
@@ -1092,22 +1183,57 @@ impl Solver {
         if self.weight <= 1.0 { g + h } else { g + (self.weight * h as f64).round_ties_even() as i32 }
     }
 
-    /// The symbol index not worth trying from `node`, or -1: the opposite of the
-    /// fast move it was reached by (symbols come u/d/l/r per fish, so `s ^ 1`).
-    #[inline]
-    fn reversal(&self, node: usize) -> i32 {
-        reversal_of(self.store.move_code(node))
-    }
-
-    fn reconstruct(&self, index: usize) -> String {
-        let mut path = Vec::new();
+    /// The moves from the start to `index`, rebuilt by replay since the store
+    /// keeps no move column (solver/docs/047): from each state on the parent
+    /// chain, restored from its stored key, the first symbol in order whose
+    /// child has the next state's key. That is the move the search stored: of
+    /// a parent's moves to one child, the first one tried sets it and later
+    /// ones tie and are dropped. The reversal the search skipped is skipped
+    /// here too, from the move code just replayed (tried last, as a fallback,
+    /// so a replay never fails on it). Leaves the room in the
+    /// final state.
+    fn reconstruct(&mut self, index: usize) -> String {
+        let mut chain = Vec::new();
         let mut i = index;
         while self.store.parent(i) >= 0 {
-            path.push(self.symbols[(self.store.move_code(i) & MOVE_SYMBOL) as usize]);
+            chain.push(i);
             i = self.store.parent(i) as usize;
         }
 
-        path.iter().rev().collect()
+        let mut path = String::with_capacity(chain.len());
+        let mut target = vec![0u8; self.codec.compact_size()];
+        let mut previous: u8 = 0;
+        for &child in chain.iter().rev() {
+            self.codec.decode(self.store.key(i), &mut self.wide);
+            self.room.restore_mobile(&self.wide, &self.mobile);
+            self.room.save_mobile(&mut self.undo, &self.mobile);
+            target.copy_from_slice(self.store.key(child));
+            let reversal = if self.skip_reversals { reversal_of(previous) } else { -1 };
+            let mv = (0..self.symbols.len())
+                .filter(|&s| s as i32 != reversal)
+                .chain((reversal >= 0).then_some(reversal as usize))
+                .find_map(|s| {
+                    self.room.restore_mobile_from(&self.undo, &self.mobile);
+                    if !self.room.apply_move(self.symbols[s]) {
+                        return None;
+                    }
+
+                    self.room.write_state_key_for(&mut self.key, &self.mobile);
+                    self.codec.encode(&self.key, &mut self.compact);
+                    (self.compact == target).then(|| move_code(s, &self.room))
+                })
+                .expect("a stored state is one move from its parent");
+            path.push(self.symbols[(mv & MOVE_SYMBOL) as usize]);
+            previous = mv;
+            i = child;
+        }
+
+        if let Some(&last) = chain.first() {
+            self.codec.decode(self.store.key(last), &mut self.wide);
+            self.room.restore_mobile(&self.wide, &self.mobile);
+        }
+
+        path
     }
 
     fn ensure_po(&mut self, index: usize) {

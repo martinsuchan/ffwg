@@ -3,7 +3,7 @@
 mod bench;
 mod bench_suite;
 mod improve;
-mod info;
+pub(crate) mod info;
 mod ladder;
 mod reduce;
 mod results;

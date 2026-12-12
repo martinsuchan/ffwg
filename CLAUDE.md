@@ -18,7 +18,7 @@ share only its rules and level content:
 |---|---|---|
 | `legacy/` | Original C++/SDL1.2/Lua 5.0 source + all Lua level content. **Reference only.** | — |
 | `web/` | **"Fish Fillets - Web Generation"**: browser port, TypeScript + Phaser 4 + Vite + wasmoon (Lua 5.4/WASM). Playable end to end. | `docs/` |
-| `solver/` | C#/.NET 11 console solver (`ffsolve`), A* over a separate physics port, plus a WPF level editor. `solver/rust/`: `ffsolve-rs`, a 1:1 Rust port of the solver with identical counts. | `solver/docs/` |
+| `solver/` | C#/.NET 11 console solver (`ffsolve`), A* over a separate physics port, plus a WPF level editor. `solver/rust/`: `ffsolve-rs`, a 1:1 Rust port with identical counts, now the primary implementation for new solver work (C# = frozen reference + editor/harness). | `solver/docs/` |
 | `transformer/` | Looped transformers with hand-written (compiled, never trained) weights: the game's physics, fish distances and a tiny-level solver, checked against the C# engine. Python + NumPy. | `solver/docs/` (037+) |
 | `docs/` | Numbered dev log of the web port + `BACKLOG.md`. **Source of truth for status.** | `docs/README.md` (index) |
 | `scripts/` | PowerShell helpers (Windows 11) for both trees. | — |

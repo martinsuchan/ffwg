@@ -9,14 +9,14 @@
 //! so a C# and a Rust process never write it at once and either can read what
 //! the other wrote. Output is byte-identical to C#'s for the same record.
 //!
-//! Not ported: results.xlsx (C#'s `ResultsWorkbook`). A save prints, once per
-//! process, that the workbook was not updated and how to refresh it.
+//! Every save also rewrites results.xlsx ([`ResultsWorkbook`]), the formatted
+//! view of the same table; a workbook that cannot be written (open in Excel)
+//! is a warning, never an error.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -26,6 +26,7 @@ use ff_search::solver::{SolveResult, Solver};
 use crate::cli::parse_int;
 use crate::errln;
 use crate::format::{cs_round, custom, fixed};
+use crate::results_workbook::ResultsWorkbook;
 use crate::windows_locale::WindowsLocale;
 
 /// What the solver has managed on one level (C# `LevelResult`).
@@ -140,11 +141,6 @@ const HEADER: [&str; 21] = [
 
 /// The separators a results file may use; anything else falls back to a comma.
 const KNOWN_SEPARATORS: [char; 3] = [',', ';', '\t'];
-
-/// What a save prints instead of rewriting results.xlsx (once per process).
-pub const XLSX_NOTE: &str = "results.xlsx not updated: run \"ffsolve results --rebuild\" (C#) to refresh it";
-
-static XLSX_NOTED: AtomicBool = AtomicBool::new(false);
 
 impl ResultsFile {
     pub fn path_for(docs_dir: &Path) -> PathBuf {
@@ -300,8 +296,9 @@ impl ResultsFile {
         text.push_str(&HEADER.join(sep.encode_utf8(&mut [0; 4])));
         text.push('\n');
         let decimal = number_format(sep);
-        for row in Self::rows(corpus, runs)? {
-            write_row(&mut text, &row, sep, decimal);
+        let rows = Self::rows(corpus, runs)?;
+        for row in &rows {
+            write_row(&mut text, row, sep, decimal);
         }
 
         // Keep the previous table beside the new one.
@@ -330,9 +327,10 @@ impl ResultsFile {
             ));
         }
 
-        // C# rewrites results.xlsx here; the Rust port leaves that to C#.
-        if !XLSX_NOTED.swap(true, Ordering::Relaxed) {
-            errln!("warning: {XLSX_NOTE}");
+        // The formatted view of the same table (results.xlsx). Only after the
+        // CSV is safely written, and never fatal: the CSV is the record.
+        if let Some(warning) = ResultsWorkbook::try_write(&ResultsWorkbook::path_for(corpus.docs_dir()), &rows) {
+            errln!("warning: {warning}");
         }
 
         Ok(())

@@ -1,36 +1,32 @@
 //! Wave 2a checks of the compact key (not a C# test file):
-//! - `matches_csharp::<level>`: keys dumped by the C# `StateKeyCodec` (plain and
-//!   canonical) and `StateStore.Hash` for states on random walks
-//!   (`data/codec-csharp.csv`, made by a scratch console against
-//!   `FishFillets.Search`) must come out byte-identical here;
 //! - `round_trip::<level>`: encode/decode against `Room::write_state_key` on
 //!   seeded random walks over every corpus, micro and scenario level, with and
 //!   without the canonical merge of identical items;
-//! - compact sizes from docs/027 and the invariant panics.
+//! - `encode_models`, the solver's direct path from the room's models,
+//!   against `encode` of the wide key, plain and canonical, in the same walks,
+//!   and `patch_model` after every fast move against a full encode;
+//! - the A* key (`SolverKey`, the layout table of solver/docs/047) in the
+//!   same walks: equal keys exactly when the compact keys are equal, decode,
+//!   and the fish patch; `StateKeyCodec::legacy` (docs/027) round trips;
+//! - compact sizes (docs/027's 16/17, 16/30 and 115/141 bytes before the
+//!   position tables of solver/docs/047) and the invariant panics.
+//!
+//! The exact keys and hashes are pinned by `codec_golden`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ff_physics::{Level, Room};
 use ff_search::item_symmetry::ItemSymmetry;
 use ff_search::level_reduction::LevelReduction;
+use ff_search::solver_key::SolverKey;
 use ff_search::state_key_codec::StateKeyCodec;
-use ff_search::state_store::StateStore;
-use ff_testkit::{CsvTable, Trial, XorShift, case, fnv1a_utf16, run};
+use ff_testkit::{Trial, XorShift, case, fnv1a_utf16, run};
 
 const CLASS: &str = "StateKeyCodec";
 
 fn main() {
     let mut trials: Vec<Trial> = Vec::new();
-
-    let table = Arc::new(
-        CsvTable::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/codec-csharp.csv")).expect("codec dump"),
-    );
-    let mut dumped: Vec<String> = table.rows.iter().map(|r| table.get(r, "level").to_string()).collect();
-    dumped.dedup();
-    for name in dumped {
-        let table = Arc::clone(&table);
-        trials.push(case(format!("{CLASS}::matches_csharp::{name}"), move || matches_csharp(&table, &name)));
-    }
 
     for name in ff_testkit::corpus().level_names().unwrap() {
         let name = name.clone();
@@ -52,10 +48,11 @@ fn main() {
         }));
     }
 
-    trials.push(case(format!("{CLASS}::compact_sizes_docs027"), || {
-        // docs/027's sizes are for the solver's key: the reduced mobile set
-        // (LevelReduction). Over all mutable models they are C#'s dump sizes.
-        for (name, reduced, all) in [("society", 16, 17), ("library", 16, 30), ("gems", 115, 141)] {
+    trials.push(case(format!("{CLASS}::compact_sizes"), || {
+        // For the solver's key (the reduced mobile set, LevelReduction) and
+        // over all mutable models. docs/027 (C#, still its sizes): 16/17,
+        // 16/30, 115/141; solver/docs/047's position tables: these.
+        for (name, reduced, all) in [("society", 12, 12), ("library", 12, 20), ("gems", 102, 126)] {
             let level = Arc::new(ff_testkit::corpus().load_level(name).unwrap());
             let codec = StateKeyCodec::new(&level, &level.mutable_models);
             assert_eq!(all, codec.compact_size(), "{name}, all mutable models");
@@ -76,40 +73,6 @@ fn main() {
     trials.push(case(format!("{CLASS}::invariants_panic_with_the_csharp_messages"), invariants));
 
     run(trials);
-}
-
-fn hex(text: &str) -> Vec<u8> {
-    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex")).collect()
-}
-
-fn matches_csharp(table: &CsvTable, name: &str) {
-    let level = ff_testkit::corpus().load_level(name).unwrap();
-    let mut codec = StateKeyCodec::new(&level, &level.mutable_models);
-    let mut rows = 0;
-    for row in table.rows.iter().filter(|r| table.get(r, "level") == name) {
-        let wide = hex(table.get(row, "wide"));
-        let plain = hex(table.get(row, "compact"));
-        let canonical = hex(table.get(row, "canonical"));
-        let hash: u32 = table.get(row, "hash").parse().unwrap();
-        assert_eq!(codec.compact_size(), plain.len());
-
-        let mut compact = vec![0u8; codec.compact_size()];
-        codec.set_canonical(false);
-        codec.encode(&wide, &mut compact);
-        assert_eq!(plain, compact, "plain key of {}", table.get(row, "wide"));
-        assert_eq!(hash, StateStore::hash(&compact), "hash");
-
-        let mut back = vec![0u8; codec.wide_size()];
-        codec.decode(&compact, &mut back);
-        assert_eq!(wide, back, "decode");
-
-        codec.set_canonical(true);
-        codec.encode(&wide, &mut compact);
-        assert_eq!(canonical, compact, "canonical key of {}", table.get(row, "wide"));
-        rows += 1;
-    }
-
-    assert!(rows > 0);
 }
 
 /// Encode/decode over a seeded random walk (the walk resets when the level can
@@ -136,6 +99,20 @@ fn round_trip(level: Arc<Level>, name: &str) {
     let mut compact = vec![0u8; size];
     let mut merged = vec![0u8; size];
     let mut remerged = vec![0u8; size];
+
+    // The A* key, plain and canonical, against the compact key: a bijection.
+    let mut split_plain = SolverKey::new(&level, &mobile, true);
+    let mut split_canonical = SolverKey::new(&level, &mobile, true);
+    split_plain.set_canonical(false);
+    split_canonical.set_canonical(true);
+    let split_size = split_plain.compact_size();
+    let mut split = vec![0u8; split_size];
+    let mut split_merged = vec![0u8; split_size];
+    // Per key kind: each SolverKey has its own layout table, so its own ids.
+    let mut forward: [HashMap<Vec<u8>, Vec<u8>>; 2] = [HashMap::new(), HashMap::new()];
+    let mut backward: [HashMap<Vec<u8>, Vec<u8>>; 2] = [HashMap::new(), HashMap::new()];
+    let legacy = StateKeyCodec::legacy(&level, &mobile);
+    let mut legacy_key = vec![0u8; legacy.compact_size()];
 
     for _ in 0..1500 {
         room.write_state_key_for(&mut wide, &mobile);
@@ -179,7 +156,62 @@ fn round_trip(level: Arc<Level>, name: &str) {
         assert_eq!(compact[..], longer[..size]);
         assert_eq!([0xAA; 3], longer[size..]);
 
-        room.apply_move(symbols[rng.next(0, count) as usize]);
+        // The direct path (no wide key) writes the same bytes (solver/docs/045).
+        let mut direct = vec![0xAAu8; size + 3];
+        plain.encode_models(room.models(), &mut direct);
+        assert_eq!(compact[..], direct[..size], "encode_models = encode, plain");
+        assert_eq!([0xAA; 3], direct[size..]);
+        canonical.encode_models(room.models(), &mut direct);
+        assert_eq!(merged[..], direct[..size], "encode_models = encode, canonical");
+
+        // The A* key: same states merged, exact decode, encode_models = encode.
+        split_plain.encode(&wide, &mut split);
+        let mut direct = vec![0u8; split_size];
+        split_plain.encode_models(room.models(), &mut direct);
+        assert_eq!(split, direct, "SolverKey: encode_models = encode");
+        split_plain.decode(&split, &mut back);
+        assert_eq!(wide, back, "SolverKey: plain round trip");
+        split_canonical.encode(&wide, &mut split_merged);
+        split_canonical.decode(&split_merged, &mut back);
+        canonical.encode(&back, &mut remerged);
+        assert_eq!(merged, remerged, "SolverKey: canonical decode is the same state");
+        for (k, (a, b)) in [(&compact, &split), (&merged, &split_merged)].into_iter().enumerate() {
+            if let Some(known) = forward[k].insert(a.clone(), b.clone()) {
+                assert_eq!(&known, b, "SolverKey: one compact key, one A* key");
+            }
+            if let Some(known) = backward[k].insert(b.clone(), a.clone()) {
+                assert_eq!(&known, a, "SolverKey: one A* key, one compact key");
+            }
+        }
+
+        // docs/027's layout still round trips.
+        legacy.encode(&wide, &mut legacy_key);
+        legacy.decode(&legacy_key, &mut back);
+        assert_eq!(wide, back, "legacy round trip");
+
+        let symbol = symbols[rng.next(0, count) as usize];
+        room.apply_move(symbol);
+        if room.last_move_was_fast() {
+            // Only the fish moved: patching its slot of the parent's key gives
+            // the child's key (solver/docs/046).
+            let fish = level.units.iter().find(|u| u.symbols().contains(&symbol)).unwrap().model;
+            let n = mobile.iter().position(|&m| m == fish).unwrap();
+            let mut full = vec![0u8; size];
+            for (codec, parent) in [(&plain, &compact), (&canonical, &merged)] {
+                let mut patched = parent.clone();
+                assert!(codec.patch_model(room.models(), n, &mut patched), "a fish is in no class");
+                codec.encode_models(room.models(), &mut full);
+                assert_eq!(full, patched, "patch_model = encode_models after a fast move");
+            }
+            let mut full = vec![0u8; split_size];
+            for (key, parent) in [(&split_plain, &split), (&split_canonical, &split_merged)] {
+                let mut patched = parent.clone();
+                assert!(key.patch_model(room.models(), n, &mut patched), "SolverKey: a fish patches");
+                key.encode_models(room.models(), &mut full);
+                assert_eq!(full, patched, "SolverKey: patch_model = encode_models after a fast move");
+            }
+        }
+
         if !room.is_solvable() || room.is_solved() {
             room.reset();
         }

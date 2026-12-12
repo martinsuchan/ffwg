@@ -74,10 +74,15 @@
   if (est) {
     const rows = L.filter(o => !o.p).sort((a, b) => (a.em ?? 1e99) - (b.em ?? 1e99));
     const x = g => Math.max(1.5, Math.min(100, 100 * Math.log2(Math.max(g, 1)) / 20));
-    chart(est, document.getElementById('est-tip'), rows,
+    // the levels beyond a petabyte collapse into one summary row (all of them are in the table)
+    const far = rows.filter(o => o.em == null || o.em >= PIB);
+    const shown = rows.filter(o => !far.includes(o));
+    if (far.length) shown.push({n: T.more.replace('{n}', far.length), em: PIB, far});
+    chart(est, document.getElementById('est-tip'), shown,
       o => `width:${o.em == null ? 0 : x(o.em)}%;background:var(--s2)`,
       o => mem(o.em),
-      o => `<b>${esc(o.n)}</b> · ${T.known} ${o.k}, ${T.bound} ${o.lb}<br>` +
+      o => o.far ? `<b>${esc(o.n)}</b> · > 1 PB<br>${o.far.map(f => esc(f.n)).join(', ')}` :
+           `<b>${esc(o.n)}</b> · ${T.known} ${o.k}, ${T.bound} ${o.lb}<br>` +
            `${T.growth}: ×${num(o.g ?? 0, 3)} ${T.perMove}<br>` +
            `${T.need}: ${mem(o.em)}, ${dur(o.et)}`);
     const tb = document.getElementById('est-table');

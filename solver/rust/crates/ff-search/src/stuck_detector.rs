@@ -22,12 +22,14 @@
 //! # Deviations from C#
 //!
 //! - C#'s `ConcurrentDictionary<byte[], Verdict>` (with a span alternate
-//!   lookup) is a fixed set of [`SHARDS`] `Mutex<HashMap<Box<[u8]>, Arc<Verdict>>>`,
+//!   lookup) is a fixed set of [`SHARDS`] `Mutex<HashMap<Box<[u8]>, VerdictHandle>>`,
 //!   picked by the layout's hash. A miss is analysed outside the lock and
 //!   inserted only if still absent, as C#'s `TryAdd` (the counters count only
 //!   what was added).
-//! - Verdicts are `Arc<Verdict>`; `Open` and `Dead` are two shared instances
-//!   per detector.
+//! - Verdicts are [`VerdictHandle`]s: `Open` and `Dead` are plain values
+//!   (static verdicts), only an analysed verdict with distance maps is an
+//!   `Arc<Verdict>`. Twelve workers cloning one shared `Arc` for the common
+//!   open layout fought over its reference count (solver/docs/045).
 //! - `AnalysisTime` sums [`Instant`] durations (C# `Stopwatch` ticks).
 
 use std::collections::{HashMap, VecDeque};
@@ -58,7 +60,7 @@ pub const UNREACHABLE: u16 = u16::MAX;
 /// Per unit, a distance map or `None` (see [`Verdict::distance`]).
 pub type DistanceMaps = Box<[Option<Box<[u16]>>]>;
 
-type Shard = HashMap<Box<[u8]>, Arc<Verdict>, BuildHasherDefault<LayoutHasher>>;
+type Shard = HashMap<Box<[u8]>, VerdictHandle, BuildHasherDefault<LayoutHasher>>;
 
 /// The shared, thread-safe stuck-item rule for one level and one mobile set.
 /// `Sync`: worker threads share it by reference, each with its own [`Probe`].
@@ -77,9 +79,6 @@ pub struct StuckDetector {
     tables: ShapeTables,
     canonical: bool,
     layout_size: usize,
-
-    open: Arc<Verdict>,
-    dead: Arc<Verdict>,
 
     shards: Box<[Mutex<Shard>]>,
     cached: AtomicI64,
@@ -139,8 +138,6 @@ impl StuckDetector {
             tables: ShapeTables::new(level),
             canonical: false,
             layout_size,
-            open: Arc::new(Verdict::new(false, None)),
-            dead: Arc::new(Verdict::new(true, None)),
             shards,
             cached: AtomicI64::new(0),
             cached_bytes: AtomicI64::new(0),
@@ -216,7 +213,7 @@ impl StuckDetector {
     /// [`evaluate`](Self::evaluate) for states sharing that layout - the
     /// children an expansion produces by fast-path moves, which change nothing
     /// but the fish.
-    pub fn layout_verdict(&self, room: &Room, key: &[u8], probe: &mut Probe) -> Arc<Verdict> {
+    pub fn layout_verdict(&self, room: &Room, key: &[u8], probe: &mut Probe) -> VerdictHandle {
         self.verdict_for(room, key, probe)
     }
 
@@ -265,7 +262,7 @@ impl StuckDetector {
         if use_distances { h.max(fish_total) } else { h }
     }
 
-    fn verdict_for(&self, room: &Room, key: &[u8], probe: &mut Probe) -> Arc<Verdict> {
+    fn verdict_for(&self, room: &Room, key: &[u8], probe: &mut Probe) -> VerdictHandle {
         // Most moves are a fish swimming, which leaves the items exactly where
         // they were: siblings of one expansion nearly all share their parent's
         // layout, and a push child sits between them. Two entries catch both.
@@ -276,7 +273,7 @@ impl StuckDetector {
             Some(verdict) => verdict,
             None => {
                 let verdict = self.shared(room, &layout);
-                probe.push(&layout, Arc::clone(&verdict));
+                probe.push(&layout, verdict.clone());
                 verdict
             }
         };
@@ -286,11 +283,11 @@ impl StuckDetector {
     }
 
     /// The shared cache's verdict for `layout`, analysing it on a miss.
-    fn shared(&self, room: &Room, layout: &[u8]) -> Arc<Verdict> {
+    fn shared(&self, room: &Room, layout: &[u8]) -> VerdictHandle {
         // Bits 16+ pick the shard; the map's own hasher uses the low bits.
         let shard = &self.shards[(StateStore::hash(layout) >> 16) as usize & (SHARDS - 1)];
         if let Some(verdict) = lock(shard).get(layout) {
-            return Arc::clone(verdict);
+            return verdict.clone();
         }
 
         let started = Instant::now();
@@ -300,7 +297,7 @@ impl StuckDetector {
 
         let mut map = lock(shard);
         if !map.contains_key(layout) {
-            map.insert(layout.into(), Arc::clone(&verdict));
+            map.insert(layout.into(), verdict.clone());
             self.cached.fetch_add(1, Ordering::Relaxed);
             self.cached_bytes.fetch_add(verdict.bytes, Ordering::Relaxed);
         }
@@ -365,13 +362,13 @@ impl StuckDetector {
         }
     }
 
-    fn analyse(&self, room: &Room) -> Arc<Verdict> {
+    fn analyse(&self, room: &Room) -> VerdictHandle {
         let level = &*self.level;
         let (mobile, mut solid) = StuckAnalysis::mobile_with(level, room, true, &self.tables, Some(&self.fixed_solid));
 
         for &item in &self.goal_out_items {
             if !mobile[item] && !room.state(item).is_out {
-                return Arc::clone(&self.dead);
+                return VerdictHandle::Dead;
             }
         }
 
@@ -392,7 +389,7 @@ impl StuckDetector {
             // Nothing stuck beyond the walls the level started with: the fish's
             // reach is the walls-only one, whose dead ends the heuristic already
             // rejects. Nothing to add.
-            return Arc::clone(&self.open);
+            return VerdictHandle::Open;
         }
 
         let mut distance: Vec<Option<Box<[u16]>>> = vec![None; self.unit_model.len()];
@@ -408,7 +405,11 @@ impl StuckDetector {
             any = true;
         }
 
-        if any { Arc::new(Verdict::new(false, Some(distance.into_boxed_slice()))) } else { Arc::clone(&self.open) }
+        if any {
+            VerdictHandle::Analysed(Arc::new(Verdict::new(false, Some(distance.into_boxed_slice()))))
+        } else {
+            VerdictHandle::Open
+        }
     }
 }
 
@@ -544,6 +545,34 @@ impl UnitReach {
     }
 }
 
+/// A verdict as the cache hands it out: the two common outcomes by value, an
+/// analysed one shared. Dereferences to the [`Verdict`].
+#[derive(Clone, Debug)]
+pub enum VerdictHandle {
+    /// Nothing stuck beyond the opening walls.
+    Open,
+    /// No solution from any state with this layout.
+    Dead,
+    /// Distance maps with something stuck as wall.
+    Analysed(Arc<Verdict>),
+}
+
+static OPEN: Verdict = Verdict { layout_dead: false, distance: None, bytes: 0 };
+static DEAD: Verdict = Verdict { layout_dead: true, distance: None, bytes: 0 };
+
+impl std::ops::Deref for VerdictHandle {
+    type Target = Verdict;
+
+    #[inline]
+    fn deref(&self) -> &Verdict {
+        match self {
+            VerdictHandle::Open => &OPEN,
+            VerdictHandle::Dead => &DEAD,
+            VerdictHandle::Analysed(verdict) => verdict,
+        }
+    }
+}
+
 /// What one item layout implies, whatever the fish do.
 #[derive(Debug)]
 pub struct Verdict {
@@ -583,8 +612,8 @@ pub struct Probe {
     scratch: Vec<u8>,
     bytes0: Option<Vec<u8>>,
     bytes1: Option<Vec<u8>>,
-    verdict0: Option<Arc<Verdict>>,
-    verdict1: Option<Arc<Verdict>>,
+    verdict0: Option<VerdictHandle>,
+    verdict1: Option<VerdictHandle>,
 }
 
 impl Probe {
@@ -593,7 +622,7 @@ impl Probe {
     }
 
     /// The front's verdict for `layout`, moving a second-entry hit to the front.
-    fn front(&mut self, layout: &[u8]) -> Option<Arc<Verdict>> {
+    fn front(&mut self, layout: &[u8]) -> Option<VerdictHandle> {
         if self.bytes0.as_deref() == Some(layout) {
             return self.verdict0.clone();
         }
@@ -607,7 +636,7 @@ impl Probe {
         None
     }
 
-    fn push(&mut self, layout: &[u8], verdict: Arc<Verdict>) {
+    fn push(&mut self, layout: &[u8], verdict: VerdictHandle) {
         // Reuse the evicted entry's buffer rather than allocating.
         let mut buffer = self.bytes1.take().unwrap_or_else(|| vec![0; layout.len()]);
         buffer.copy_from_slice(layout);

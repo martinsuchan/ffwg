@@ -1,17 +1,18 @@
-//! Parity of the window optimiser with the C# solver (phase 3-i). Not a C# test
-//! file: `data/window-csharp.txt` was written by a scratch C# console running the
-//! same configurations (all serial) through `FishFillets.Search`, and each case
-//! here reproduces its block line for line: every window's report (pass, start,
-//! end, outcome, bound, nodes expanded, states stored, FNV-1a of the window id),
-//! the result (length, nodes, passes, windows searched / improved, FNV of the
-//! moves), the site climb's jobs and plan lines, and the ladder's rungs.
+//! Golden test of the window optimiser (phase 3-i), against
+//! `tests-data/golden/windows.txt` (initially written by a scratch C# console
+//! running the same configurations, all serial, through `FishFillets.Search`;
+//! byte-identical at the `rust-parity` tag). Each case reproduces its block
+//! line for line: every window's report (pass, start, end, outcome, bound,
+//! nodes expanded, states stored, FNV-1a of the window id), the result
+//! (length, nodes, passes, windows searched / improved, FNV of the moves), the
+//! site climb's jobs and plan lines, and the ladder's rungs.
 //!
-//! Regenerate the C# file only when the C# optimiser changes on purpose.
-//! `FF_WINDOW_RS=<path>` writes the Rust dump there, for diffing.
+//! Some cases start from legacy/solution's best solutions: after promoting a
+//! new one, regenerate. `UPDATE_BASELINE=1` rewrites the file from Rust's
+//! output: `cargo test --release -p ff-search --test window_golden`.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use ff_physics::Level;
 use ff_search::site_scheduler::SiteJob;
@@ -20,6 +21,7 @@ use ff_search::window_optimizer::{
     AtomicBlock, LadderRung, OptimizeResult, SiteClimbOptions, WindowHeuristic, WindowOptimizer, WindowOptions,
     WindowOrder, WindowReport,
 };
+use ff_testkit::golden::BlockFile;
 use ff_testkit::{Trial, case, run};
 
 fn load(name: &str) -> Arc<Level> {
@@ -114,7 +116,7 @@ fn sites_case() -> String {
             );
         })),
         log: Some(Arc::new(move |s: &str| {
-            // Without the timing in the first parentheses, as the C# dump.
+            // Without the timing in the first parentheses (it varies run to run).
             let (open, close) = (s.find('(').unwrap(), s.find(')').unwrap());
             let _ = writeln!(logs.lock().unwrap(), "log;{}{}", &s[..open], &s[close..]);
         })),
@@ -185,7 +187,7 @@ fn heuristic_name(h: WindowHeuristic) -> &'static str {
     }
 }
 
-/// The cases, in the C# dump's order: label and how to produce the block.
+/// The cases, in the golden file's order: label and how to produce the block.
 fn cases() -> Vec<(String, Box<dyn Fn() -> String + Send + Sync>)> {
     let d = WindowOptions::default;
     let mut cases: Vec<(String, Box<dyn Fn() -> String + Send + Sync>)> = Vec::new();
@@ -341,60 +343,16 @@ fn cases() -> Vec<(String, Box<dyn Fn() -> String + Send + Sync>)> {
     cases
 }
 
-fn csharp_blocks() -> &'static BTreeMap<String, String> {
-    static BLOCKS: OnceLock<BTreeMap<String, String>> = OnceLock::new();
-    BLOCKS.get_or_init(|| {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/window-csharp.txt");
-        let text =
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).replace("\r\n", "\n");
-        let mut blocks = BTreeMap::new();
-        let mut label = String::new();
-        let mut block = String::new();
-        for line in text.lines() {
-            if let Some(next) = line.strip_prefix("case;") {
-                if !label.is_empty() {
-                    blocks.insert(std::mem::take(&mut label), std::mem::take(&mut block));
-                }
-
-                label = next.to_string();
-            }
-
-            block.push_str(line);
-            block.push('\n');
-        }
-
-        if !label.is_empty() {
-            blocks.insert(label, block);
-        }
-
-        blocks
-    })
-}
-
 fn main() {
+    let cases = cases();
+    let order: Vec<String> = cases.iter().map(|(label, _)| label.clone()).collect();
+    let golden = Arc::new(BlockFile::load("windows.txt", order, |line| line.strip_prefix("case;").map(str::to_string)));
     let mut trials: Vec<Trial> = Vec::new();
-    for (label, produce) in cases() {
-        trials.push(case(format!("WindowParity::matches_csharp::{label}"), move || {
-            let actual = produce();
-            if let Ok(dir) = std::env::var("FF_WINDOW_RS") {
-                std::fs::create_dir_all(&dir).unwrap();
-                std::fs::write(std::path::Path::new(&dir).join(format!("{label}.txt")), &actual).unwrap();
-            }
-
-            let expected = csharp_blocks().get(&label).unwrap_or_else(|| panic!("{label}: not in the C# dump"));
-            if &actual != expected {
-                let (a, e): (Vec<&str>, Vec<&str>) = (actual.lines().collect(), expected.lines().collect());
-                let at = (0..a.len().max(e.len())).find(|&i| a.get(i) != e.get(i)).unwrap();
-                panic!(
-                    "{label}: first divergence at line {} of {} (C#) / {} (Rust)\n  C#:   {}\n  Rust: {}",
-                    at + 1,
-                    e.len(),
-                    a.len(),
-                    e.get(at).unwrap_or(&"<end>"),
-                    a.get(at).unwrap_or(&"<end>")
-                );
-            }
-        }));
+    let g = Arc::clone(&golden);
+    trials.push(case("WindowGolden::covers_every_case", move || g.check_keys()));
+    for (label, produce) in cases {
+        let golden = Arc::clone(&golden);
+        trials.push(case(format!("WindowGolden::matches::{label}"), move || golden.check(&label, &produce())));
     }
 
     run(trials);

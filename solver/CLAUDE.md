@@ -10,6 +10,14 @@ A C#/.NET 11 console app (`ffsolve`) that finds or proves shortest solutions for
 Fillets levels: puzzle simulation only (move, push, fall, die, escape) plus search. No
 rendering, Lua, audio or UI. Independent of `web/`; shares only the rules and level content.
 
+**Two implementations, Rust is primary.** `rust/` (`ffsolve-rs`) is a 1:1 port with
+identical node counts and outputs (docs/043). It beat .NET by more than the agreed 15 %,
+so **new solver work goes into Rust**, including Rust-specific optimisations. The C# tree
+stays as the frozen reference: it matches Rust at the tag `rust-parity`. C# is still the
+only home of the editor (`ffedit`), the harness (`ffgame`) and the experimental solvers
+(`--macro/--items/--layouts`). Both tools write the xlsx workbooks (Rust since docs/048).
+Change C# only for those, or when the user asks.
+
 ```
 src/FishFillets.Physics/   rules: Level, Room, ApplyMove, IsSolved (its own port of legacy/src/level)
 src/FishFillets.Search/    A*, window optimiser, level reduction, stuck detection, heuristics
@@ -39,17 +47,32 @@ scripts\compare-solvers.ps1           # interleaved C# vs Rust A/B benchmark (-M
 Run cargo from inside `solver/rust` (the toolchain pin applies); cargo lives in
 `~/.cargo/bin`, which may not be on PATH. The build script adds it.
 
-Use the AOT exe for quick commands, but the **JIT build for long searches** (dynamic PGO is
-~15-20% faster on multi-minute runs).
+For long searches use `ffsolve-rs`: since docs/047 about 21–25 bytes per state at the
+limit, 1.5x–3.3x the states per GB of docs/046 (which had 13 % more than C#), and faster (1.2x the C# JIT build at the port,
+docs/043; docs/045 then gained another 1.2x serially and about 3x on 12-thread long runs;
+docs/046 a further 1.5x serially, while long runs are bound by the serial merge into the
+store). Its A\* keys are its own (position tables + a layout table, docs/047); the window
+optimiser keeps C#'s key layout (`StateKeyCodec::legacy`) because window ids persist in
+`--state`. In C#, the JIT build beats the AOT exe on long runs (dynamic PGO).
 
 ## Invariants
 
 - **Physics must stay byte-identical to the real game.** All 81 recorded solutions
-  (`legacy/solution/`) must replay to Solved, and `tests/.../Micro/physics-digest.csv`
-  (seeded random-walk fingerprint) must not change unless physics is meant to change.
-  Run the suite after any change to `Physics` or `Search`.
-- **Search changes are pinned by `Micro/micro-baseline.csv`** (node counts). Accept a
-  deliberate change with `$env:UPDATE_BASELINE=1` and commit the CSV diff.
+  (`legacy/solution/`) must replay to Solved, and the physics digest (seeded random-walk
+  fingerprint) must not change unless physics is meant to change. Rust reads
+  `rust/tests-data/physics-digest.csv` if present, else C#'s `tests/.../Micro/physics-digest.csv`.
+  Run the suite after any change to physics or search.
+- **Search changes are pinned by node-count baselines**: `rust/tests-data/micro/micro-baseline.csv`
+  (Rust) and `tests/.../Micro/micro-baseline.csv` (C#). Accept a deliberate change with
+  `$env:UPDATE_BASELINE=1` and commit the CSV diff.
+- **Rust golden files** (`rust/tests-data/golden/`) pin outputs that are not counts: heuristic
+  values in every solution state, compact keys, window results, smoothed solutions, `info`,
+  and `trace` hashes. `trace` is read by `transformer/fft` and `report/render-levels.py`;
+  smoothed solutions get committed. Same workflow: `UPDATE_BASELINE=1`, review the diff,
+  commit it. A golden diff nobody intended is a bug. `heuristics.txt`, `windows.txt`,
+  `smooth.txt` and `trace.sha256` replay `legacy/solution`, so **promoting a shorter solution
+  means regenerating those four** and committing them with the solution; a level's first
+  promotion also raises the `old/` count in `ff-physics/tests/corpus.rs` (`Solutions::count`).
 - Pruning/heuristics must stay admissible where optimality is claimed — the micro-level
   suite checks them against an independent full-state BFS in every reachable state.
 - `levels/*.json` (and `levels/images.json`) is generated from the legacy Lua by the web
@@ -57,9 +80,8 @@ Use the AOT exe for quick commands, but the **JIT build for long searches** (dyn
   and cut-outs (`<level>-simple.json`, `windoze-bonus.json`) are the exception: made by
   hand (`ffedit`), not by the export.
 - A fixed `KnownBug` test going green means: delete that level's `known-bug:` entry.
-- **The Rust port must stay in lockstep with C#** for anything both have: same digest
-  (it reads `Micro/physics-digest.csv` in place), same node counts (`ffsolve-rs bench --suite
-  --compare <C# bench --out>` must say identical), byte-identical `trace`, CSVs and smoothed
-  solutions. Its own ratchet is `rust/tests-data/micro/micro-baseline.csv`. A change to
-  physics or search in one tree needs the same change in the other, or a deliberate
-  decision to let them diverge (solver/docs/043).
+- **Rust may diverge from the C# reference only deliberately.** A change that moves Rust's
+  counts or outputs away from C# (shown by `ffsolve-rs bench --suite --compare
+  rust/tests-data/csharp-bench-suite.csv`, C#'s counts at parity, or by a golden diff) gets a `solver/docs/` entry that says so. Both tools write
+  `docs/results.csv` and `window-results.csv` in the same format under the same lock file.
+  Keep that format compatible as long as C# still writes them.

@@ -1,7 +1,7 @@
 //! `ffsolve results [--unsolved]` and `results --rebuild [--separator ...]`
 //! (Program.cs `Results`, `ParseSeparator`): the record in solver/docs, same
-//! text as C#. `--rebuild` rewrites results.csv and window-results.csv; the
-//! workbooks (xlsx) stay C#'s job, which a warning line says.
+//! text as C#. `--rebuild` rewrites results.csv and window-results.csv and
+//! both workbooks (xlsx).
 
 use ff_physics::Corpus;
 

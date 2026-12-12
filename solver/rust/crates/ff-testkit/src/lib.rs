@@ -33,6 +33,8 @@
 //! - `Assert.Inconclusive(msg)` -> return [`inconclusive`]`(msg)` from an
 //!   [`ignorable`] trial (reported as ignored, with the message), or build
 //!   a static one with [`inconclusive_trial`];
+//! - golden files (outputs the suite pins, `UPDATE_BASELINE=1` regenerates):
+//!   [`golden`];
 //! - assertions: plain `assert!`/`assert_eq!` (libtest-mimic catches the panic
 //!   and fails the trial) or `Err(Failed)` from a [`trial`].
 
@@ -43,6 +45,7 @@ use std::sync::OnceLock;
 use ff_physics::Corpus;
 pub use libtest_mimic::{Arguments, Completion, Failed, Trial};
 
+pub mod golden;
 pub mod micro;
 pub use micro::{MicroLevel, TrapOutcome, XorShift, fnv1a_utf16, micro_level, micro_level_names, micro_levels};
 
@@ -77,7 +80,8 @@ pub fn repo_path(relative: &str) -> PathBuf {
 }
 
 /// `solver/tests/FishFillets.Physics.Tests/Micro` - the C# suite's micro
-/// directory, read in place (physics-digest.csv, micro-baseline.csv).
+/// directory, read in place (the micro levels, and physics-digest.csv while
+/// `tests-data/physics-digest.csv` does not exist).
 pub fn micro_dir() -> PathBuf {
     repo_path("solver/tests/FishFillets.Physics.Tests/Micro")
 }
@@ -87,8 +91,8 @@ pub fn micro_levels_dir() -> PathBuf {
     micro_dir().join("Levels")
 }
 
-/// `solver/rust/tests-data` - data the Rust suite owns (its own
-/// `micro/micro-baseline.csv` ratchet).
+/// `solver/rust/tests-data` - data the Rust suite owns (the
+/// `micro/micro-baseline.csv` ratchet, the `golden/` files).
 pub fn rust_tests_data_dir() -> PathBuf {
     repo_path("solver/rust/tests-data")
 }

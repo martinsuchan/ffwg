@@ -3,9 +3,14 @@
 A 1:1 port of the C# solver (`solver/src`) to Rust, to measure whether Rust is faster than
 .NET 11 at the same algorithm. Rules of the port: physics stays bit-identical
 (`physics-digest.csv`, all 81 recorded solutions), search counts stay identical
-(expanded/stored/f), and outputs that other tools read stay byte-identical. The C# tree
-remains the reference and is never modified. The editor (`ffedit`) and harness (`ffgame`)
-are not ported.
+(expanded/stored/f), and outputs that other tools read stay byte-identical. The editor
+(`ffedit`) and harness (`ffgame`) are not ported.
+
+Since the port met the 15 % bar (solver/docs/043), **this is the primary solver**. New work
+happens here, and the C# tree is the frozen reference, matching this code at tag
+`rust-parity`. Departing from C#'s counts or outputs is allowed, but only on purpose:
+`bench --suite --compare tests-data/csharp-bench-suite.csv` shows it, the golden files
+below are regenerated, and a `solver/docs/` entry says why.
 
 ```
 Cargo.toml            workspace (edition 2024, resolver 3); release = fat LTO, 1 CGU
@@ -15,10 +20,12 @@ crates/ff-search/     A*, store, heuristics, stuck detection, window optimiser, 
 crates/ffsolve/       lib + bin `ffsolve-rs` (the CLI: every C# command, see below)
 crates/ff-testkit/    shared test helpers (corpus, ;-CSV, libtest-mimic trials, micro levels, XorShift)
 tests-data/micro/     the Rust suite's own micro-baseline.csv (node-count ratchet)
+tests-data/golden/    golden files: outputs the Rust suite pins (see "Golden files and baselines")
 ```
 
 It reads the same data as the C# solver, in place: `solver/levels`, `solver/scenarios`,
-`legacy/solution`, `solver/docs`, and the C# suite's `Micro/` CSVs and `.lvl` files.
+`legacy/solution`, `solver/docs`, and the C# suite's `Micro/` `.lvl` files and
+`physics-digest.csv` (until `tests-data/physics-digest.csv` exists, see below).
 
 ## Build and test
 
@@ -33,6 +40,43 @@ cargo test --release                             # from solver/rust (cargo on PA
 Run cargo from inside `solver/rust`, so `rust-toolchain.toml` applies. Binaries land in
 `target/<triple>/release/` (script) or `target/release/` (plain cargo). Linux cross-builds
 need `winget install zig.zig` and `cargo install cargo-zigbuild`.
+
+## Golden files and baselines
+
+The suite pins its outputs in files under `tests-data/`, owned by Rust (no C# tooling
+needed). Every check always runs and compares exactly; on a mismatch it prints the first
+differing line with context. A deliberate change is accepted by regenerating:
+
+```
+$env:UPDATE_BASELINE = "1"; cargo test --release -p <crate> --test <name>; Remove-Item Env:UPDATE_BASELINE
+git diff solver/rust/tests-data      # review: every changed line must be intended
+```
+
+then commit the diff with the change. A filtered run (`-- <filter>`) rewrites only the
+blocks it ran. A golden diff nobody intended is a bug.
+
+| file | pins | crate / test |
+|---|---|---|
+| `micro/micro-baseline.csv` | A* node counts on the micro levels and 6 corpus levels (a ratchet: fewer is fine, more fails) | `ff-search` / `micro_baseline` |
+| `golden/heuristics.txt` | per level: reductions, distance tables, and along the best solution every heuristic value and stuck-analysis digest | `ff-search` / `heuristic_golden` |
+| `golden/codec.csv`, `golden/codec-hashes.in` | compact keys (plain, canonical) and store hashes of 12 states per level; hash vectors | `ff-search` / `codec_golden` |
+| `golden/windows.txt` | 19 window-optimiser runs: every window's outcome, bound, nodes, states; results, site climb, ladders | `ff-search` / `window_golden` |
+| `golden/smooth.txt` | per solved level: trace checksums, diff sites, the smoother's exact move strings and counts | `ff-search` / `smooth_golden` |
+| `golden/info.txt` | `ffsolve-rs info` of every level file (also read by `ff-physics` / `corpus`) | `ffsolve` / `info_golden` |
+| `golden/trace.sha256` | SHA-256 of `ffsolve-rs trace` outputs (LF-folded): 4 variants, header lists the commands | `ffsolve` / `trace_golden` |
+| `physics-digest.csv` | seeded random-walk digest of the physics, per level | `ff-physics` / `physics_digest` |
+
+- The golden files started as the C# solver's dumps, byte-identical to Rust's output at
+  the `rust-parity` tag (`info.txt` reordered to Rust's level order).
+- `heuristics.txt`, `windows.txt` and `smooth.txt` replay `legacy/solution`: after
+  promoting a shorter solution, regenerate them (`heuristic_golden`, `window_golden`,
+  `smooth_golden`) and commit them with it.
+- `physics-digest.csv` does not exist yet: the test reads the C# suite's
+  `Micro/physics-digest.csv` (identical physics). `UPDATE_BASELINE=1` writes
+  `tests-data/physics-digest.csv`, which is then read instead, so a deliberate physics
+  change in Rust needs no C# edit (and gets a `solver/docs` entry: Rust diverges from C#).
+- `crates/ffsolve/tests/data/dotnet-random.txt` is not golden: it pins .NET's
+  `System.Random` algorithm and must never be regenerated from Rust.
 
 ## ff-physics API (wave 1a)
 
@@ -71,6 +115,7 @@ Decisions for the next waves:
 | `state(i) -> &ModelState`, `models() -> &[ModelState]` (border last), `position(i) -> (x, y, is_left)` | `State(i)`, `Position(i)` |
 | `get_model(x, y) -> i32` (`Room::EMPTY` = -1, border index outside), `field() -> &[i16]` (row-major, hidden) | `GetModel` |
 | `apply_move(char) -> bool`, `settle_all()`, `reset()` | same |
+| `new_observed(level, &mut dyn FnMut(&Room))`, `apply_move_observed(char, observe) -> bool` | Rust only: call `observe` after every physics round (load-time settle included; no fast path), for `corridor` (solver/docs/044) |
 | `is_solved()`, `is_solvable()`, `cannot_move()`, `is_fresh()`, `step_count()`, `last_dead_count()`, `last_impact()` | same |
 | `use_fast_path()` / `set_use_fast_path(bool)`, `last_move_was_fast()`, `last_move_was_turn()` | `UseFastPath`, `LastMoveWas*` |
 | `get_move_symbols(&mut [char]) -> usize`, `move_symbol_count()` | `GetMoveSymbols(span, out count)` |
@@ -78,6 +123,8 @@ Decisions for the next waves:
 | `restore_from_key(&[u8])`, `restore_from_key_for(&[u8], &[usize])` | `RestoreFromKey` |
 | `restore_mobile(key: &[u8], &[usize])` | `RestoreMobile(ReadOnlySpan<byte>, int[])` |
 | `save_mobile(&mut [ModelState], &[usize])`, `restore_mobile_from(&[ModelState], &[usize])` | `SaveMobile`, `RestoreMobile(ReadOnlySpan<ModelState>, int[])` |
+| `restore_fish_from(&[ModelState], &[usize], n)` | Rust only: undo a fast move (only fish `models[n]` changed), stepping it back on the grid (solver/docs/046) |
+| `record_touches()` / `set_record_touches(bool)` | Rust only: whether a blocked move records `touch_dir` (default true, as C#). Nothing in a search key reads it, so the A* solvers and key-only window searches turn it off (solver/docs/046) |
 | `capture() -> RoomSnapshot`, `capture_to(&mut RoomSnapshot)`, `restore_from(&RoomSnapshot)`, `RoomSnapshot::new(&Room)` | same |
 | `would_disturb_with_fish_at`, `is_at_border` (`&mut self`: they mask/unmask), `clear_touches`, `set_busy`, `set_fast_falling` | same |
 | `SolutionValidator::validate(&mut Room, &str) -> SolutionResult { solved, steps, failed_symbol, error }` | same |
@@ -96,7 +143,9 @@ Notes for the search port:
 - C# `ref struct` frames disposed by `using` are `Copy` tokens closed explicitly on every
   exit path (`arena.open()` / `arena.close(frame)`), in the same LIFO order; loops capture
   `end = arena.top()` first and index `start..end`, as C# captures `Items`.
-- `get_unchecked` only in `mask`/`unmask`'s inside-the-room branch (C#'s `Unsafe.Add`).
+- `get_unchecked` in `mask`/`unmask`'s inside-the-room branch (C#'s `Unsafe.Add`) and on
+  the precomputed leading-edge offsets (`get_resist`, `is_on_pad`, `step_masked`,
+  `is_inert_step`), each after a bounds test of the whole shape (solver/docs/045, 046).
 - `SolutionValidator` counts `char`s where C# counts UTF-16 units (same for every symbol in use).
 
 ## ff-search API (wave 2a)
@@ -107,9 +156,12 @@ parent links `i32` (-1 = root), costs/estimates `u16`, queue items `u32`.
 
 | Rust | C# | Notes |
 |---|---|---|
-| `bucket_queue::BucketQueue` | `BucketQueue` | `push(u32, i32)` (panics outside `0..2^24`), `try_pop() -> Option<(u32, i32)>`, `try_pop_from(f)`, `clear`, `memory_bytes` (C#'s figure) |
-| `state_key_codec::StateKeyCodec` | `StateKeyCodec` | `new(&Level, &[usize])`, `encode(wide, compact)`, `decode`, `compact_size`, `wide_size`, `set_canonical` (docs/022 sorting), `has_symmetry` |
-| `state_store::StateStore` | `StateStore` | `find_or_add[_hashed](key[, hash]) -> Result<(usize, bool), OutOfMemory>`; SoA chunks of 16,384; `parent/cost/estimate/move_code` + `set_*`; `hash(&[u8]) -> u32` (C#'s); `set_growth_gate(Option<GrowthGate>)`; `memory_bytes` |
+| `bucket_queue::BucketQueue` | `BucketQueue` | `BucketQueue<T = u32>`: `new()` (u32 items) / `of()` (any `Copy` item; the A* solver queues a 7-byte `Open` with the estimate and move code, docs/047), `push(T, i32)` (panics outside `0..2^24`), `try_pop() -> Option<(T, i32)>`, `try_pop_from(f)`, `clear`, `memory_bytes` (C#'s figure for u32) |
+| `position_table::position_tables` | — | Rust only (docs/047): per mobile model, the anchor cells it can ever occupy (flood fill over cells free of static walls, sideways/up pushes only where a trailing-edge neighbour is not a static wall), shared by identical-item classes; `PositionTable { code_of, place, count() }` |
+| `state_key_codec::StateKeyCodec` | `StateKeyCodec` | `new(&Level, &[usize])` (Rust's compact key v2, docs/047: place index in the model's position table + only the flag bits that vary), `legacy(&Level, &[usize])` (docs/027's layout, C#'s bytes: the window optimiser, whose window ids persist in `--state`), `subset(level, models, mobile, wide_slot)` (a codec over some of the mobile models), `encode(wide, compact)`, `encode_models(&[ModelState], compact)` (same bytes, no wide key: the solvers' hot path), `patch_model(&[ModelState], n, compact) -> bool` (rewrite one model's field in a parent's key after a fast move; false for a model in a canonical class), `decode`, `compact_size`, `wide_size`, `set_canonical` (docs/022 sorting), `has_symmetry` |
+| `state_store::StateStore` | `StateStore` | `find_or_add[_hashed](key[, hash]) -> Result<(usize, bool), OutOfMemory>`; SoA chunks of 16,384, the chain link and key interleaved in one record per state (one cache miss per chain step); `prefetch_bucket`/`prefetch_chain(hash)`; `parent/cost/estimate/move_code` + `set_*`; `lean(key_size)` drops the estimate and move columns (the A* solver, docs/047); `hash(&[u8]) -> u32` (C#'s); `set_growth_gate(Option<GrowthGate>)` (asked for the new bucket array plus room to fill it to load 0.75, docs/047); `memory_bytes` |
+| `layout_table::LayoutTable` | — | Rust only (docs/047): interns item-layout byte strings as u32 ids, concurrently (`intern(&self, &[u8]) -> u32`, 64 mutex shards; `get(id)` lock-free, records in stable chunks), `memory_bytes`, `clear` |
+| `solver_key::SolverKey` | — | Rust only (docs/047): the A* store key. `Split`: `[layout id u32][fish bits]`, the item part interned in a `LayoutTable`; `Plain`: the whole compact key (no fish or no items, or `FFSOLVE_PLAIN_KEY=1`). Same API as the codec: `encode`, `encode_models`, `patch_model`, `decode`, `compact_size`, `set_canonical`, `clear`, `memory_bytes` |
 | `state_set::StateSet`, `state_key_edit` | `StateSet`, `StateKeyEdit` | the older visited set (window optimiser) |
 | `item_symmetry::ItemSymmetry` | `ItemSymmetry` | `classes(&Level, mobile) -> Vec<Vec<usize>>` (slot indices) |
 | `memory_status::{MemoryStatus, MemorySample}`, `linux_memory` | same | `MemoryStatus::sample()`; `/proc` + cgroups on Linux |
@@ -119,22 +171,28 @@ parent links `i32` (-1 = root), costs/estimates `u16`, queue items `u32`.
 | `exit_heuristic::ExitHeuristic` | `ExitHeuristic` | `new(&Level, &LevelReduction)`, `estimate(&Room)`, `item_bound` |
 | `work_heuristic::WorkHeuristic` | `WorkHeuristic` | `build(&Level, &Room, walls, penalty)`, `estimate(&Room)` |
 | `level_reduction::LevelReduction` | `LevelReduction` | `compute/safe/verified(&Arc<Level>, ..) -> Result`; pub `walls`, `mobile_models`, `frozen_models`; `throw_if_frozen_moved -> Result<(), String>` (C# message); `with_frozen` (hidden, tests) |
+| `corridor::{Corridor, verify_replay, is_supported, model_cells}` | Rust only | `Corridor::build(&LevelJson, &Arc<Level>, moves, margin) -> Result<Corridor, String>`: the level narrowed around a solution, as a pure restriction (region, supported frozen items, downward-closed `kept`, appended wall, stats), guard included (solver/docs/044) |
 | `stuck_analysis::{StuckAnalysis, ShapeTables}` | `StuckAnalysis` | `mobile`, `mobile_with(.., &ShapeTables, fixed_solid) -> (mobile, solid)`, `fixed_solid`, `solid_cells`, `can_still_leave`, `fits`, `can_leave`; the per-level `ShapeTables` replace C#'s `ConditionalWeakTable`s |
 
 ## Solver API (wave 2b)
 
 | Rust | C# | Notes |
 |---|---|---|
-| `stuck_detector::{StuckDetector, Probe, Verdict}` | `StuckDetector` | `Sync`; verdict cache = 64 `Mutex<HashMap<Box<[u8]>, Arc<Verdict>>>` shards (C# `ConcurrentDictionary`), dropped wholesale at 2^18 layouts or 256 MB (`trim_if_full`); `new_probe()` per thread (two-entry front); `layout_verdict -> Arc<Verdict>`, `evaluate(&Verdict, &Room, h, use_distances)`, `no_way_out`, `write_layout` |
+| `stuck_detector::{StuckDetector, Probe, Verdict}` | `StuckDetector` | `Sync`; verdict cache = 64 `Mutex<HashMap<Box<[u8]>, VerdictHandle>>` shards (C# `ConcurrentDictionary`), dropped wholesale at 2^18 layouts or 256 MB (`trim_if_full`); `new_probe()` per thread (two-entry front); `layout_verdict -> VerdictHandle` (`Open`/`Dead` point at statics, only `Analysed(Arc<Verdict>)` counts references; derefs to `Verdict`), `evaluate(&Verdict, &Room, h, use_distances)`, `no_way_out`, `write_layout` |
 | `solver::{Solver, SolveOptions, SolveResult, PartialOrderMode}` | `Solver` (+`.Parallel`) | `Solver::new(&Arc<Level>, Option<LevelReduction>) -> Result`; `solve(&SolveOptions) -> SolveResult`; `memory_bytes`, `growth`, `layers`, `stuck_pruned/raised/active/first_prune_at`; options and result fields as C# (`snake_case`, `SolveOptions::default()` = C# defaults, struct update for `with`) |
 
 - **Counts are identical to C#** (expanded, generated, stored, f, answer), serial and
-  parallel: `bench --suite --compare <C# --out file>` and the `micro_baseline_parity`
-  test (every in-scope row of the C# `micro-baseline.csv`) check it.
+  parallel: `bench --suite --compare <C# --out file>` checked it, and the
+  `micro_baseline` ratchet (seeded from the C# CSV) pins it since.
 - Parallel phase 1 runs on a rayon pool of `threads` threads built once per thread
   count; workers take runs of 16 batch slots from an `AtomicUsize` and write their
   slots' results through raw pointers (each slot is claimed once). Phase 2 merges
-  serially. `--work` / `--partial-order` run serially, as in C#.
+  serially, prefetching the store's buckets and chains a few children ahead. At weight 1
+  with two or more threads, phase 1 of the next batch (gathered from the same bucket)
+  runs while phase 2 merges the current one; stale entries are dropped in phase 2, so
+  the merge order and counts do not depend on batch boundaries. Plain A* at weight 1 takes this batched loop on one thread
+  too (the time limit is then checked per batch). `--work` / `--partial-order` and
+  weighted serial runs use the serial loop, as in C# (solver/docs/045).
 - `out of memory`: the store's fallible allocations end the search with C#'s status.
   A frozen model moving or a path over 65,535 moves panics with the C# message
   (C# throws `InvalidOperationException`); in a worker the panic reaches the caller.
@@ -193,7 +251,6 @@ draws the same rooms as C# for a seed/index), plus `matrix_rows` / `micro_rows` 
 
 - **Baseline:** `micro_baseline` ratchets against `tests-data/micro/micro-baseline.csv`
   (in-scope rows, seeded from the C# file; `UPDATE_BASELINE=1` rewrites only this file).
-  `micro_baseline_parity` stays as the exact-equality check against the C# CSV.
 - Not ported: `ExactRouter` / `Footprint` properties and the macro / items / layouts
   matrix columns (experimental solvers).
 - Known bugs (`-- --ignored`): `Matrix_KnownBug::pairwise-unsound,astar-pairwise`
@@ -214,9 +271,9 @@ draws the same rooms as C# for a seed/index), plus `matrix_rows` / `micro_rows` 
   (the CLI's `--deep` names the file at fault from it). `Physics` = `new Room` failed.
 - Internal invariant breaks (smoothed result no longer solves, no DP path) panic with the
   C# message, as elsewhere.
-- Parity: `solution_parity` (gated by `FF_SMOOTH_CS`, `FF_SMOOTH_RS` writes the Rust dump)
-  compares trace checksums, diff sites and the smoother's exact move strings and counts
-  (best vs original, best alone, original alone, original vs best) for all 81 levels.
+- Golden: `smooth_golden` pins trace checksums, diff sites and the smoother's exact move
+  strings and counts (best vs original, best alone, original alone, original vs best) for
+  all 81 levels (`tests-data/golden/smooth.txt`, C#'s dump at parity).
 
 ## Window optimiser API (phase 3-i)
 
@@ -244,11 +301,11 @@ module per C# file. What `improve` / `ladder` (phase 4b) call:
   `lock`/`Monitor`. Results are thread-count independent exactly where C# is.
 - Move strings must be ASCII (byte index = move index); a non-ASCII block token is an
   `Argument` error (Rust-only; the CLI's token is `#`).
-- Parity: `window_parity` replays 19 serial configurations (every heuristic, no reversal
+- Golden: `window_golden` replays 19 serial configurations (every heuristic, no reversal
   skip, no merge, node and memory limits, spread, stride, symbols, atomic block, window
-  provider, site climb, both ladders) against `tests/data/window-csharp.txt`, written by a
-  scratch C# console: every window's outcome, bound, nodes and stored states, and each
-  result, match line for line.
+  provider, site climb, both ladders) against `tests-data/golden/windows.txt` (first
+  written by a scratch C# console): every window's outcome, bound, nodes and stored
+  states, and each result, match line for line.
 
 ## CLI (phase 4)
 
@@ -259,23 +316,27 @@ the dropped features. One module per command in `crates/ffsolve/src/commands/`.
 | command | notes |
 |---|---|
 | `solve`, `solve --all \| --levels-list` | records into results.csv unless `--no-record` (plain A* only, solver/docs/042) |
+| `solve <level> --corridor` | Rust only: A* on the level narrowed to a corridor around the best known solution (`--margin N`, `--corridor-from FILE.lua`, `--corridor-json PATH`; ff-search `corridor`, solver/docs/044). Never recorded; the answer is replayed on the original; no optimality claim for the level |
 | `improve <level>`, `improve <level> --deep` | window-results.csv rows exactly when C# writes them (plain: one per size unless `--no-window-record`, `--symbols`, `--atomic`; deep: one stride-0 row unless `--no-window-record`/`--no-record`); never results.csv. `--state` files and window ids are identical, so either tool resumes the other's |
 | `ladder <level>` | `--log` CSV as C# |
 | `smooth <level> \| --all` | `--write` writes legacy/solution (and solver/solutions where it holds the level), same `.lua` bytes |
 | `trace <level>` | byte-identical JSON lines; random walks use `dotnet_random::DotNetRandom` (.NET's seeded `System.Random`, `Net5CompatSeedImpl`) |
-| `results`, `reduce`, `verify`, `info`, `bench`, `bench --suite` | as before; `results --rebuild` writes no .xlsx |
+| `results`, `reduce`, `verify`, `info`, `bench`, `bench --suite` | as before; `results --rebuild` also rewrites both .xlsx workbooks |
 
-- Not ported: `solve --macro/--items/--layouts/--view*` (exit 2), and the .xlsx views:
-  a save of window-results.csv prints, once per process, `warning: window-results.xlsx not
-  updated: run "ffsolve results --rebuild" (C#)` where C# rewrites the workbook silently.
+- Not ported: `solve --macro/--items/--layouts/--view*` (exit 2).
+- The .xlsx views (solver/docs/048): every save of results.csv or window-results.csv
+  rewrites its workbook, as C# does (`sheet_writer`, `results_workbook`, the sheets in
+  `window_results`). The XML parts are C#'s text; the zip is Rust's own (deflate by
+  `miniz_oxide`), so the file's bytes differ from C#'s. A workbook open in Excel is a
+  warning, never an error.
 - `improve` helpers: `deep_run::DeepRun` (blocked windows by their rooms, `--sites`
   parsing and mapping), `grow_policy::GrowPolicy` (`--grow-per-start`),
   `known_window::KnownWindow` (one `--state` line), all `pub` for the tests.
 - Callbacks from the optimiser's workers share one `Mutex` (C#'s `logLock`), so console
   lines and the `--window-log`/`--state` files are written whole and in completion order.
-- Parity (scratch dumps, not in the repo): `trace` on all 82 levels (default and
-  `--distances --walks 1 --length 0`) plus walks and `--moves ""` on 10 levels are
-  byte-identical (`trace_parity`, gated by `FF_TRACE_CS`); `smooth --all` and `ladder`
+- Parity: `trace` on all 82 levels (default and `--distances --walks 1 --length 0`)
+  plus walks and `--moves ""` on 10 levels was byte-identical to C# (now pinned by
+  `trace_golden`, `tests-data/golden/trace.sha256`); `smooth --all` and `ladder`
   print the same apart from timing; `improve` (plain, `--grow`, `--grow-per-start`,
   spread/walls/manhattan, `--no-merge`, `--symbols`, `--atomic`, memory limit, 4 threads,
   `--deep`) gives the same solution, window log, `--state` file and window-results.csv

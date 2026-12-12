@@ -1,20 +1,20 @@
-//! Parity of the heuristics and the reductions with the C# solver (wave 2a-ii).
-//! Not a C# test file: the C# side is a scratch console that writes the same
-//! dump (see `FF_HEURISTIC_CS` below). For every level file in solver/levels it
-//! records the LevelReduction sets (Safe, Compute, Verified with the archive's
-//! and with the best solution), checksums of the RelaxedDistance tables
-//! (to_exit with and without free fall and plugs, to_cell, ExitHeuristic's
-//! fish_exit), and along the best solution, in every state: the ExitHeuristic
-//! estimate and item bound, the WorkHeuristic estimate (penalty 5, rebuilt per
-//! state) and digests of StuckAnalysis (mobile, solid, can_still_leave with the
-//! fish anywhere). A* node counts depend on all of these being bit-identical.
+//! Golden test of the heuristics and the reductions (wave 2a-ii), against
+//! `tests-data/golden/heuristics.txt` (initially the C# solver's dump, which
+//! matched byte for byte at the `rust-parity` tag). For every level file in
+//! solver/levels it records the LevelReduction sets (Safe, Compute, Verified
+//! with the archive's and with the best solution), checksums of the
+//! RelaxedDistance tables (to_exit with and without free fall and plugs,
+//! to_cell, ExitHeuristic's fish_exit), and along the best solution, in every
+//! state: the ExitHeuristic estimate and item bound, the WorkHeuristic estimate
+//! (penalty 5, rebuilt per state) and digests of StuckAnalysis (mobile, solid,
+//! can_still_leave with the fish anywhere). A* node counts depend on all of
+//! these.
 //!
-//! `FF_HEURISTIC_CS` names the C# dump; without it every case is inconclusive
-//! (ignored). `FF_HEURISTIC_RS` additionally writes the Rust dump to that path.
+//! `UPDATE_BASELINE=1` rewrites the golden file from Rust's output:
+//! `cargo test --release -p ff-search --test heuristic_golden`.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use ff_physics::{GoalKind, Level, Room};
 use ff_search::exit_heuristic::ExitHeuristic;
@@ -22,32 +22,22 @@ use ff_search::level_reduction::LevelReduction;
 use ff_search::relaxed_distance::{Plug, RelaxedDistance};
 use ff_search::stuck_analysis::{ShapeTables, StuckAnalysis};
 use ff_search::work_heuristic::WorkHeuristic;
-use ff_testkit::{Completion, Trial, ignorable, inconclusive, run};
+use ff_testkit::golden::BlockFile;
+use ff_testkit::{Trial, case, run};
 
 const FNV_OFFSET: u64 = 14695981039346656037;
 
 fn main() {
     let names = level_files();
+    let golden = Arc::new(BlockFile::load("heuristics.txt", names.clone(), |line| {
+        line.strip_prefix("level ").map(str::to_string)
+    }));
     let mut trials: Vec<Trial> = Vec::new();
+    let g = Arc::clone(&golden);
+    trials.push(case("HeuristicGolden::covers_every_level", move || g.check_keys()));
     for name in names {
-        trials.push(ignorable(format!("HeuristicParity::matches_csharp::{name}"), move || {
-            let Some(expected) = csharp_blocks() else {
-                return inconclusive("set FF_HEURISTIC_CS to the C# heuristic dump to compare");
-            };
-
-            let actual = dump(&name);
-            if let Ok(dir) = std::env::var("FF_HEURISTIC_RS") {
-                std::fs::create_dir_all(&dir).unwrap();
-                std::fs::write(std::path::Path::new(&dir).join(format!("{name}.txt")), &actual).unwrap();
-            }
-
-            let expected = expected.get(&name).unwrap_or_else(|| panic!("{name}: not in the C# dump"));
-            for (a, e) in actual.lines().zip(expected.lines()) {
-                assert_eq!(a, e, "{name}: first differing line");
-            }
-            assert_eq!(actual.lines().count(), expected.lines().count(), "{name}: line count");
-            Ok(Completion::Completed)
-        }));
+        let golden = Arc::clone(&golden);
+        trials.push(case(format!("HeuristicGolden::matches::{name}"), move || golden.check(&name, &dump(&name))));
     }
 
     run(trials);
@@ -65,23 +55,6 @@ fn level_files() -> Vec<String> {
         .collect();
     names.sort();
     names
-}
-
-/// The C# dump split into one block per level (`level <name>` line first).
-fn csharp_blocks() -> Option<&'static HashMap<String, String>> {
-    static BLOCKS: OnceLock<Option<HashMap<String, String>>> = OnceLock::new();
-    BLOCKS
-        .get_or_init(|| {
-            let path = std::env::var("FF_HEURISTIC_CS").ok()?;
-            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")).replace("\r\n", "\n");
-            let mut blocks = HashMap::new();
-            for block in text.split("level ").skip(1) {
-                let name = block.lines().next().unwrap().to_string();
-                blocks.insert(name, format!("level {block}"));
-            }
-            Some(blocks)
-        })
-        .as_ref()
 }
 
 fn bits(values: &[bool]) -> impl Iterator<Item = i32> + '_ {

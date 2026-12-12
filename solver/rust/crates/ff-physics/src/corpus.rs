@@ -311,7 +311,14 @@ fn try_read_moves(path: &Path) -> Option<String> {
         return None;
     }
 
-    let text = read_text(path)?;
+    parse_saved_moves(&read_text(path)?)
+}
+
+/// The move string of a solution file's text, `saved_moves = '...'` (the one
+/// format every solution file uses, docs/021); `None` without the assignment
+/// or its closing quote. Shared by [`Corpus::try_read_solution`] and the CLI's
+/// solution-file options.
+pub fn parse_saved_moves(text: &str) -> Option<String> {
     let assignment = text.find("saved_moves")?;
     let open = assignment + text[assignment..].find('\'')?;
     let close = open + 1 + text[open + 1..].find('\'')?;

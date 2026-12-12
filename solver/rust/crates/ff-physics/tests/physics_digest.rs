@@ -1,18 +1,30 @@
 //! Port of `Micro/PhysicsDigestTests.cs`: a fingerprint of the physics. For
 //! every corpus and micro level, a seeded random walk of thousands of moves -
 //! most of them off any solution path, rejected ones and deaths included -
-//! hashed into one number. The digests are the C# suite's
-//! `Micro/physics-digest.csv`, read in place and never written: the Rust port
-//! must reproduce the C# physics exactly.
+//! hashed into one number, compared to the saved digests.
+//!
+//! The digests live in `solver/rust/tests-data/physics-digest.csv` once Rust's
+//! physics has deliberately changed; until then that file does not exist and
+//! the C# suite's `Micro/physics-digest.csv` is read in place (the C# and
+//! Rust physics are identical).
 //!
 //! Hashed per move: the symbol, whether it was accepted, and every field of
 //! every model except TouchDir, plus the step count and freshness. TouchDir is
 //! excluded deliberately - it is write-only for physics, and the fast path may
 //! legitimately leave a stale value there.
 //!
-//! `UPDATE_BASELINE=1` does not rewrite the C# file (the C# suite owns it); it
-//! prints the computed rows instead, for a deliberate physics change to be
-//! carried over by hand.
+//! Rust only (solver/docs/046): `Physics_RejectedMoveChangesNothing` walks a
+//! room that does not record touches (`set_record_touches(false)`, as the
+//! solvers run) beside one that does: the same but for TouchDir, and a
+//! rejected move leaves the first exactly as it was (every field, the grid).
+//! After every move its grid must also equal one stamped afresh from the
+//! models, which is what `Room::hide` and `Room::step_masked` rely on, and
+//! after every fast move `Room::restore_fish_from` must give back the room
+//! before it.
+//!
+//! `UPDATE_BASELINE=1` writes the computed digests to
+//! `tests-data/physics-digest.csv` (never to the C# file), which from then on
+//! is the one compared: `cargo test --release -p ff-physics --test physics_digest`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -28,6 +40,7 @@ fn main() {
     let trials: Vec<Trial> = vec![
         case(format!("{CLASS}::Physics_RandomWalkDigestsUnchanged"), random_walk_digests_unchanged),
         case(format!("{CLASS}::Physics_FastPathMatchesFullRound"), fast_path_matches_full_round),
+        case(format!("{CLASS}::Physics_RejectedMoveChangesNothing"), rejected_move_changes_nothing),
     ];
     run(trials);
 }
@@ -74,19 +87,19 @@ fn random_walk_digests_unchanged() {
     let digests = digests.into_inner().unwrap();
 
     // BTreeMap order = ordinal order for these ASCII names, as C# writes them.
-    if std::env::var("UPDATE_BASELINE").as_deref() == Ok("1") {
+    let rust_path = ff_testkit::rust_tests_data_dir().join("physics-digest.csv");
+    if ff_testkit::golden::update_baseline() {
         let mut text = String::from("level;steps;digest\n");
         for (name, digest) in &digests {
             text.push_str(&format!("{name};{STEPS};{digest}\n"));
         }
 
-        println!(
-            "UPDATE_BASELINE=1: the digest file belongs to the C# suite and is not rewritten here; computed rows:\n{text}"
-        );
+        ff_testkit::golden::write_text(&rust_path, &text);
+        println!("UPDATE_BASELINE=1: {} digests written to {}", digests.len(), rust_path.display());
         return;
     }
 
-    let path = ff_testkit::micro_dir().join("physics-digest.csv");
+    let path = if rust_path.is_file() { rust_path } else { ff_testkit::micro_dir().join("physics-digest.csv") };
     let table = ff_testkit::CsvTable::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let saved: HashMap<&str, &str> = table.rows.iter().map(|r| (r[0].as_str(), r[2].as_str())).collect();
 
@@ -101,7 +114,13 @@ fn random_walk_digests_unchanged() {
         }
     }
 
-    assert!(problems.is_empty(), "{} levels behave differently:\n  {}", problems.len(), problems.join("\n  "));
+    assert!(
+        problems.is_empty(),
+        "{} levels behave differently from {}:\n  {}\n(if the physics change is intended, accept it with UPDATE_BASELINE=1)",
+        problems.len(),
+        path.display(),
+        problems.join("\n  ")
+    );
     assert_eq!(digests.len(), 100, "82 corpus levels + 18 micro levels");
 }
 
@@ -233,6 +252,105 @@ fn lockstep(level: &Arc<Level>, name: &str) -> Option<String> {
     }
 
     None
+}
+
+/// A room with `set_record_touches(false)` against the default one, move for
+/// move: the same everywhere but TouchDir, and after a rejected move exactly
+/// as before it - every field of every model, the step count, the grid.
+fn rejected_move_changes_nothing() {
+    let levels = levels();
+    let problems = Mutex::new(Vec::new());
+    parallel_for_each(&levels, |(name, level)| {
+        if let Some(problem) = untouched(level, name) {
+            problems.lock().unwrap().push(problem);
+        }
+    });
+
+    let problems = problems.into_inner().unwrap();
+    assert!(
+        problems.is_empty(),
+        "{} levels where a rejected move or the touch switch changes something:
+  {}",
+        problems.len(),
+        problems.iter().take(10).cloned().collect::<Vec<_>>().join(
+            "
+  "
+        )
+    );
+}
+
+fn untouched(level: &Arc<Level>, name: &str) -> Option<String> {
+    let mut plain = Room::new(Arc::clone(level)).unwrap();
+    let mut quiet = Room::new(Arc::clone(level)).unwrap();
+    quiet.set_record_touches(false);
+    let mut symbols = vec!['\0'; plain.move_symbol_count()];
+    let symbol_count = plain.get_move_symbols(&mut symbols) as i32;
+    let grid = |room: &Room| -> Vec<i32> {
+        let level = room.level();
+        (0..level.height)
+            .flat_map(|y| (0..level.width).map(move |x| (x, y)))
+            .map(|(x, y)| room.get_model(x, y))
+            .collect()
+    };
+
+    let mut rng = XorShift::new(fnv1a_utf16(name) ^ 0x7A11);
+    let mut pool: Vec<RoomSnapshot> = vec![plain.capture()];
+    let mut stamped = Room::new(Arc::clone(level)).unwrap();
+    let mobile: Vec<usize> = level.mutable_models.to_vec();
+    let mut saved = vec![ff_physics::ModelState::default(); mobile.len()];
+    let mut fast = 0;
+    let mut rejected = 0;
+    for step in 0..STEPS {
+        if rng.next(0, 16) == 0 {
+            let from = &pool[rng.next(0, pool.len() as i32) as usize];
+            plain.restore_from(from);
+            quiet.restore_from(from);
+        }
+
+        let (models, steps, cells) = (quiet.models().to_vec(), quiet.step_count(), grid(&quiet));
+        quiet.save_mobile(&mut saved, &mobile);
+        let symbol = symbols[rng.next(0, symbol_count) as usize];
+        let ok_plain = plain.apply_move(symbol);
+        let ok_quiet = quiet.apply_move(symbol);
+        if ok_plain != ok_quiet {
+            return Some(format!("{name}, step {step}, '{symbol}': accepted {ok_plain} vs {ok_quiet}"));
+        }
+        if let Some(what) = difference(&plain, &quiet) {
+            return Some(format!("{name}, step {step}, '{symbol}': {what}"));
+        }
+        stamped.restore_from(&quiet.capture());
+        if grid(&stamped) != grid(&quiet) {
+            return Some(format!("{name}, step {step}, '{symbol}': the grid differs from one stamped from the models"));
+        }
+        if quiet.last_move_was_fast() {
+            fast += 1;
+            let fish = level.units.iter().find(|u| u.symbols().contains(&symbol)).unwrap().model;
+            let n = mobile.iter().position(|&m| m == fish).unwrap();
+            stamped.restore_fish_from(&saved, &mobile, n);
+            if stamped.models() != &models[..] || grid(&stamped) != cells {
+                return Some(format!("{name}, step {step}, '{symbol}': restore_fish_from did not undo the fast move"));
+            }
+        }
+        if !ok_quiet {
+            rejected += 1;
+            if quiet.models() != &models[..]
+                || quiet.step_count() != steps
+                || grid(&quiet) != cells
+                || !quiet.is_fresh()
+            {
+                return Some(format!("{name}, step {step}, '{symbol}': the rejected move changed the room"));
+            }
+        }
+
+        if !plain.is_solvable() || plain.is_solved() {
+            plain.restore_from(&pool[0]);
+            quiet.restore_from(&pool[0]);
+        } else if ok_plain && rng.next(0, 4) == 0 && pool.len() < 256 {
+            pool.push(plain.capture());
+        }
+    }
+
+    (rejected == 0 || fast == 0).then(|| format!("{name}: {rejected} rejected and {fast} fast moves in {STEPS} steps"))
 }
 
 /// First field (other than TouchDir) where the two rooms differ, or `None`.

@@ -48,3 +48,51 @@ pub fn temporary_corpus() -> (Corpus, TempDir) {
 pub fn close(expected: f64, actual: f64, delta: f64) -> bool {
     (expected - actual).abs() <= delta
 }
+
+/// One cell of a worksheet part, as the C# tests read it with XDocument: its
+/// style (`s`), type (`t`) and value (the `<v>` number or the inline text).
+#[allow(dead_code)]
+#[derive(Debug, Default)]
+pub struct SheetCell {
+    pub s: Option<String>,
+    pub t: Option<String>,
+    pub value: String,
+}
+
+/// A workbook part's text, by name.
+#[allow(dead_code)]
+pub fn xlsx_part(xlsx: &[u8], name: &str) -> String {
+    let parts = ffsolve::sheet_writer::read_zip(xlsx).expect("the workbook should be a zip");
+    let (_, data) = parts.into_iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("missing part {name}"));
+    String::from_utf8(data).expect("parts are UTF-8")
+}
+
+/// Every `<c>` of a worksheet part by its reference (`A1`).
+#[allow(dead_code)]
+pub fn sheet_cells(sheet: &str) -> std::collections::HashMap<String, SheetCell> {
+    let attribute = |tag: &str, name: &str| -> Option<String> {
+        let start = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+        Some(tag[start..start + tag[start..].find('"')?].to_string())
+    };
+    let unescape =
+        |text: &str| text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+    let mut cells = std::collections::HashMap::new();
+    for chunk in sheet.split("<c ").skip(1) {
+        let tag_end = chunk.find('>').unwrap();
+        let tag = format!(" {}", &chunk[..tag_end]);
+        let body = &chunk[tag_end + 1..chunk.find("</c>").unwrap_or(tag_end + 1)];
+        let inner = |open: &str, close: &str| {
+            body.find(open).map(|i| {
+                let from = i + body[i..].find('>').unwrap() + 1;
+                unescape(&body[from..from + body[from..].find(close).unwrap()])
+            })
+        };
+        let value = inner("<v", "</v>").or_else(|| inner("<t", "</t>")).unwrap_or_default();
+        cells.insert(
+            attribute(&tag, "r").unwrap(),
+            SheetCell { s: attribute(&tag, "s"), t: attribute(&tag, "t"), value },
+        );
+    }
+
+    cells
+}

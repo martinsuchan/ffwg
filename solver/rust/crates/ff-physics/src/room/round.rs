@@ -32,11 +32,9 @@ impl Room {
 
     /// Applies last round's pending moves, then checks who died as a result.
     fn prepare_round(&mut self) {
+        // C# frees every old place, then occupies every new one; one pass of
+        // step_masked leaves the same grid (see there).
         let count = self.model_count();
-        for i in 0..count {
-            self.free_old_pos(i);
-        }
-
         for i in 0..count {
             self.occupy_new_pos(i);
         }
@@ -55,9 +53,14 @@ impl Room {
     }
 
     /// Lets goal_escape/goal_out models walk toward and through the border.
+    ///
+    /// Only those models, in index order (`goal_models`): every other model's
+    /// action_out does nothing and returns its out_depth, which only the goal
+    /// branch ever writes, so it stays 0 (solver/docs/046).
     fn fallout(&mut self) -> bool {
         let mut went_out = false;
-        for i in 0..self.model_count() {
+        for g in 0..self.goal_models.len() {
+            let i = self.goal_models[g];
             if !self.models[i].is_lost && self.action_out(i) > 0 {
                 went_out = true;
             }
@@ -109,6 +112,27 @@ impl Room {
         true
     }
 
+    /// [`Room::apply_move`] that calls `observe` after every physics round of
+    /// the settle (the corridor search's coverage, ff-search `corridor`). It
+    /// never takes the fast path, which skips the rounds: the states it
+    /// reaches are the same, only the rounds in between become visible.
+    /// Not for the search's hot loop.
+    pub fn apply_move_observed(&mut self, symbol: char, observe: &mut dyn FnMut(&Room)) -> bool {
+        self.last_move_was_fast = false;
+        self.last_move_was_turn = false;
+
+        if !self.make_move(symbol) {
+            return false;
+        }
+
+        self.last_action = Action::Move;
+        if !self.settle_rounds_with(observe) {
+            self.settle_did_not_converge();
+        }
+
+        true
+    }
+
     /// Resolves every pending fall and border crossing until nothing is left
     /// ([`Room::is_fresh`]). Bounded defensively: a real level can never fall
     /// forever, so hitting the cap means a bug, not a big level - this panics
@@ -119,17 +143,29 @@ impl Room {
         }
     }
 
-    /// [`Room::settle_all`] returning the cap as an error (used at build time).
-    pub(crate) fn try_settle_all(&mut self) -> Result<()> {
-        if self.settle_rounds() { Ok(()) } else { Err(Error::InvalidOperation(self.settle_message())) }
+    /// [`Room::settle_all`] returning the cap as an error (used at build time),
+    /// calling `observe` after every round.
+    #[inline(always)]
+    pub(crate) fn try_settle_all_with<F: FnMut(&Room)>(&mut self, observe: F) -> Result<()> {
+        if self.settle_rounds_with(observe) { Ok(()) } else { Err(Error::InvalidOperation(self.settle_message())) }
     }
 
     /// The settle loop; false if it hit the cap.
     #[inline(always)]
     fn settle_rounds(&mut self) -> bool {
+        // A no-op observer monomorphises to the plain loop: the hot path is unchanged.
+        self.settle_rounds_with(|_| {})
+    }
+
+    /// The settle loop, calling `observe` after every round (every
+    /// [`Room::begin_fall`], so every cell a falling item passes is seen);
+    /// false if it hit the cap.
+    #[inline(always)]
+    fn settle_rounds_with<F: FnMut(&Room)>(&mut self, mut observe: F) -> bool {
         let mut rounds = 0;
         loop {
             self.begin_fall();
+            observe(self);
             rounds += 1;
             if rounds > MAX_SETTLE_ROUNDS {
                 return false;

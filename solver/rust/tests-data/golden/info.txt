@@ -1,0 +1,504 @@
+level      airplane
+room       45 x 27 cells
+models     12 (2 fish, 8 light, 3 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      alibaba
+room       40 x 30 cells
+models     45 (2 fish, 39 light, 5 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [7] fish_small=Escape  [8] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      atlantis
+room       50 x 35 cells
+models     20 (2 fish, 12 light, 7 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [1] item_light=Out  [3] fish_big=Alive  [4] fish_small=Alive  
+settled    fresh=True solvable=True solved=False
+level      aztec
+room       48 x 39 cells
+models     36 (2 fish, 33 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      barrel
+room       50 x 39 cells
+models     20 (2 fish, 17 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] item_light=Out  [2] fish_small=Alive  [3] fish_big=Alive  
+settled    fresh=True solvable=True solved=False
+level      bathroom
+room       31 x 32 cells
+models     29 (2 fish, 27 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      bathyscaph
+room       46 x 20 cells
+models     13 (2 fish, 10 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      briefcase
+room       48 x 37 cells
+models     11 (2 fish, 8 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [2] fish_small=Escape  [3] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      broom
+room       36 x 33 cells
+models     14 (2 fish, 10 light, 3 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [11] fish_big=Escape  [12] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      cabin1
+room       24 x 22 cells
+models     10 (2 fish, 7 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [8] fish_small=Escape  [9] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      cabin2
+room       28 x 24 cells
+models     11 (2 fish, 8 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [8] fish_small=Escape  [9] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      cancan
+room       41 x 35 cells
+models     22 (2 fish, 13 light, 8 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [19] fish_big=Escape  [20] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      cannons
+room       30 x 27 cells
+models     19 (2 fish, 14 light, 4 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [10] fish_small=Escape  [11] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      captain
+room       41 x 29 cells
+models     25 (2 fish, 20 light, 4 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [3] fish_small=Escape  [4] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      cave
+room       32 x 28 cells
+models     13 (2 fish, 11 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [2] fish_small=Escape  [3] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      cellar
+room       40 x 35 cells
+models     17 (2 fish, 12 light, 4 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      chest
+room       39 x 31 cells
+models     25 (2 fish, 22 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [13] fish_small=Escape  [14] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      city
+room       50 x 23 cells
+models     18 (2 fish, 15 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [9] fish_small=Escape  [10] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      columns
+room       40 x 30 cells
+models     54 (2 fish, 52 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [7] fish_small=Escape  [8] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      computer
+room       36 x 27 cells
+models     13 (2 fish, 11 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [7] fish_small=Escape  [8] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      corals
+room       28 x 25 cells
+models     8 (2 fish, 6 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [6] fish_small=Escape  [7] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      corridor
+room       34 x 37 cells
+models     28 (2 fish, 12 light, 15 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [4] fish_small=Escape  [5] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      crabshow
+room       39 x 32 cells
+models     20 (2 fish, 17 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [6] fish_small=Escape  [7] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      creatures
+room       43 x 35 cells
+models     22 (2 fish, 18 light, 3 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [18] fish_big=Escape  [19] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      duckie
+room       27 x 21 cells
+models     13 (2 fish, 11 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      dump
+room       43 x 32 cells
+models     37 (2 fish, 32 light, 4 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [35] fish_small=Escape  [36] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      electromagnet
+room       48 x 20 cells
+models     24 (2 fish, 19 light, 4 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      elevator1
+room       34 x 36 cells
+models     10 (2 fish, 7 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [6] fish_small=Escape  [7] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      elevator2
+room       34 x 36 cells
+models     10 (2 fish, 7 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [7] fish_small=Escape  [8] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      elk
+room       45 x 32 cells
+models     10 (2 fish, 7 light, 2 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [5] fish_big=Escape  [6] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      emulator
+room       47 x 36 cells
+models     23 (2 fish, 22 light, 0 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [19] fish_big=Escape  [20] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      ending
+room       29 x 27 cells
+models     8 (2 fish, 7 light, 0 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [4] fish_small=Escape  [5] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      engine
+room       41 x 27 cells
+models     15 (2 fish, 9 light, 5 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [3] fish_small=Escape  [4] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      experiments
+room       48 x 35 cells
+models     79 (2 fish, 72 light, 6 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [2] fish_small=Escape  [3] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      fdto
+room       33 x 23 cells
+models     24 (2 fish, 22 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [22] fish_small=Escape  [23] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      floppy
+room       51 x 35 cells
+models     15 (2 fish, 9 light, 5 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] item_light=Out  [8] fish_small=Alive  [9] fish_big=Alive  
+settled    fresh=True solvable=True solved=False
+level      gems
+room       29 x 18 cells
+models     112 (2 fish, 111 light, 0 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      gods
+room       46 x 38 cells
+models     16 (2 fish, 12 light, 3 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [2] item_light=Out  [14] fish_small=Alive  [15] fish_big=Alive  
+settled    fresh=True solvable=True solved=False
+level      grail
+room       51 x 36 cells
+models     43 (2 fish, 28 light, 14 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [1] item_light=Out  [7] item_light=Out  [13] fish_big=Alive  [14] fish_small=Alive  [20] item_light=Out  [21] item_light=Out  [22] item_light=Out  [23] item_light=Out  [24] item_light=Out  [25] item_light=Out  [26] item_light=Out  [27] item_light=Out  [28] item_light=Out  [29] item_light=Out  [30] item_light=Out  [31] item_light=Out  [32] item_light=Out  [33] item_light=Out  [34] item_light=Out  [35] item_light=Out  [36] item_light=Out  [37] item_light=Out  [38] item_light=Out  [39] item_light=Out  [40] item_light=Out  [41] item_light=Out  [42] item_light=Out  
+settled    fresh=True solvable=True solved=False
+level      hanoi
+room       57 x 21 cells
+models     20 (2 fish, 15 light, 4 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [18] fish_small=Escape  [19] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      hanoi-simple
+room       57 x 21 cells
+models     19 (2 fish, 15 light, 3 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [17] fish_small=Escape  [18] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      hardware
+room       40 x 27 cells
+models     20 (2 fish, 10 light, 9 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [18] fish_small=Escape  [19] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      hole
+room       50 x 40 cells
+models     11 (2 fish, 9 light, 1 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [8] fish_big=Escape  [9] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      imprisoned
+room       47 x 39 cells
+models     25 (2 fish, 16 light, 8 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [21] fish_small=Escape  [22] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      key
+room       37 x 36 cells
+models     26 (2 fish, 19 light, 6 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      keys
+room       22 x 22 cells
+models     18 (2 fish, 12 light, 5 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [16] fish_small=Escape  [17] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      kitchen
+room       51 x 34 cells
+models     22 (2 fish, 18 light, 3 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [1] fish_big=Escape  [2] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      labyrinth
+room       43 x 38 cells
+models     6 (2 fish, 4 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [4] fish_small=Escape  [5] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      library
+room       21 x 37 cells
+models     21 (2 fish, 19 light, 1 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [1] fish_big=Escape  [2] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      linux
+room       29 x 32 cells
+models     16 (2 fish, 9 light, 6 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [8] item_light=Out  [9] item_light=Out  [14] fish_small=Alive  [15] fish_big=Alive  
+settled    fresh=True solvable=True solved=False
+level      magnet
+room       35 x 31 cells
+models     10 (2 fish, 5 light, 4 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      map
+room       48 x 33 cells
+models     26 (2 fish, 22 light, 3 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [2] item_light=Out  [5] fish_small=Alive  [6] fish_big=Alive  
+settled    fresh=True solvable=True solved=False
+level      music
+room       40 x 30 cells
+models     18 (2 fish, 14 light, 3 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [5] fish_small=Escape  [6] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      noground
+room       19 x 19 cells
+models     8 (2 fish, 6 light, 1 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [2] fish_big=Escape  [3] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      nowall
+room       30 x 34 cells
+models     15 (2 fish, 12 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [13] fish_small=Escape  [14] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      party1
+room       52 x 33 cells
+models     19 (2 fish, 17 light, 1 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [3] fish_big=Escape  [4] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      party2
+room       52 x 33 cells
+models     24 (2 fish, 19 light, 4 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [10] fish_big=Escape  [15] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      pavement
+room       47 x 36 cells
+models     24 (2 fish, 17 light, 6 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [22] fish_small=Escape  [23] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      pearls
+room       33 x 32 cells
+models     25 (2 fish, 20 light, 4 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      propulsion
+room       41 x 38 cells
+models     23 (2 fish, 16 light, 6 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] item_light=Out  [20] fish_small=Alive  [21] fish_big=Alive  
+settled    fresh=True solvable=True solved=False
+level      puzzle
+room       53 x 39 cells
+models     34 (2 fish, 23 light, 10 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [32] fish_small=Escape  [33] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      pyramid
+room       43 x 28 cells
+models     19 (2 fish, 16 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      reactor
+room       44 x 30 cells
+models     19 (2 fish, 17 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [16] fish_small=Escape  [17] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      redhat
+room       33 x 31 cells
+models     15 (2 fish, 14 light, 0 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [13] fish_small=Escape  [14] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      reef
+room       52 x 15 cells
+models     9 (2 fish, 7 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [3] fish_small=Escape  [4] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      rotate
+room       28 x 14 cells
+models     18 (2 fish, 14 light, 3 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [15] fish_small=Escape  [16] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      rush
+room       37 x 37 cells
+models     18 (2 fish, 17 light, 0 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [16] fish_small=Escape  [17] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      snowman
+room       29 x 22 cells
+models     7 (2 fish, 5 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [5] fish_small=Escape  [6] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      society
+room       24 x 14 cells
+models     13 (2 fish, 10 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      stairs
+room       40 x 30 cells
+models     9 (2 fish, 8 light, 0 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [3] fish_small=Escape  [4] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      start
+room       29 x 27 cells
+models     8 (2 fish, 6 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [5] fish_small=Escape  [6] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      steel
+room       42 x 25 cells
+models     26 (2 fish, 2 light, 23 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [24] fish_small=Escape  [25] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      submarine
+room       37 x 15 cells
+models     9 (2 fish, 7 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [6] fish_small=Escape  [7] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      tank
+room       50 x 37 cells
+models     20 (2 fish, 13 light, 6 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [1] fish_small=Escape  [2] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      tetris
+room       51 x 32 cells
+models     16 (2 fish, 13 light, 2 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [14] fish_big=Escape  [15] fish_small=Escape  
+settled    fresh=True solvable=True solved=False
+level      turtle
+room       50 x 37 cells
+models     27 (2 fish, 17 light, 9 heavy, 1 fixed)
+symbols    UDLRudlr  (branching factor 8)
+goals      [1] item_light=Out  [4] fish_big=Alive  [13] fish_small=Alive  
+settled    fresh=True solvable=True solved=False
+level      ufo
+room       48 x 30 cells
+models     19 (2 fish, 6 light, 12 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [2] fish_small=Escape  [3] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      viking1
+room       36 x 29 cells
+models     14 (2 fish, 13 light, 0 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [6] fish_small=Escape  [7] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      viking2
+room       53 x 29 cells
+models     20 (2 fish, 15 light, 4 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [16] fish_small=Escape  [17] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      warcraft
+room       52 x 37 cells
+models     24 (2 fish, 22 light, 1 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [16] fish_small=Escape  [17] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      wc
+room       23 x 22 cells
+models     7 (2 fish, 4 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [5] fish_small=Escape  [6] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
+level      windoze
+room       45 x 33 cells
+models     40 (4 fish, 37 light, 1 heavy, 2 fixed)
+symbols    udlrUDLRWXYZwxyz  (branching factor 16)
+goals      [10] fish_small=Escape  [11] fish_big=Escape  [32] fish_EXTRA-WXYZ=Escape  [33] fish_extra-wxyz=Escape  
+settled    fresh=True solvable=True solved=False
+level      windoze-bonus
+room       19 x 13 cells
+models     9 (2 fish, 6 light, 1 heavy, 2 fixed)
+symbols    WXYZwxyz  (branching factor 8)
+goals      [1] fish_EXTRA-WXYZ=Escape  [2] fish_extra-wxyz=Escape  
+settled    fresh=True solvable=True solved=False
+level      wreck
+room       28 x 20 cells
+models     10 (2 fish, 7 light, 2 heavy, 1 fixed)
+symbols    udlrUDLR  (branching factor 8)
+goals      [5] fish_small=Escape  [6] fish_big=Escape  
+settled    fresh=True solvable=True solved=False
