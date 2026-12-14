@@ -11,6 +11,7 @@ use super::{AtomicBlock, WindowError, WindowHeuristic, WindowOptions};
 use crate::item_symmetry::ItemSymmetry;
 use crate::level_reduction::LevelReduction;
 use crate::relaxed_distance::RelaxedDistance;
+use crate::solver_key::SolverKey;
 use crate::state_key_codec::StateKeyCodec;
 
 // The move byte, as in the solver: the symbol index, and how it was made.
@@ -25,8 +26,14 @@ pub(super) struct Shared {
     pub level: Arc<Level>,
     pub reduction: LevelReduction,
     pub mobile: Vec<usize>,
+    /// C#'s compact key (`StateKeyCodec::legacy`): window identities are built
+    /// from it ([`Replayer`]), and they persist in `--state` files C# shares.
     /// Stateless between calls, so the workers share it.
     pub codec: StateKeyCodec,
+    /// The key of a window's own state table (solver/docs/049): the A*'s, with
+    /// position tables and the item layouts interned. Each [`super::search::WindowSearch`]
+    /// takes a copy with its own layout table; it never leaves the search.
+    pub search_key: SolverKey,
     pub skip_reversals: bool,
     pub heuristic: WindowHeuristic,
     /// The level has an output plug, so a fish's way out has no bound.
@@ -71,6 +78,9 @@ impl Shared {
         let mobile = reduction.mobile_models.clone();
         let mut codec = StateKeyCodec::legacy(level, &mobile);
         codec.set_canonical(options.merge_identical_items);
+        // FFSOLVE_PLAIN_KEY=1 keeps the whole compact key, as in the solver.
+        let mut search_key = SolverKey::new(level, &mobile, std::env::var_os("FFSOLVE_PLAIN_KEY").is_none());
+        search_key.set_canonical(options.merge_identical_items);
         let window_ticks = options.window_time_limit.map_or(i64::MAX, |t| (t.as_nanos() / 100) as i64);
         let window_memory_limit = options.window_memory_limit.unwrap_or(i64::MAX);
 
@@ -211,6 +221,7 @@ impl Shared {
             reduction,
             mobile,
             codec,
+            search_key,
             skip_reversals: options.skip_reversals,
             heuristic,
             fish_leave_anywhere,

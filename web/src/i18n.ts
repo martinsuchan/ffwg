@@ -8,8 +8,9 @@
  * original never had (port-specific features: game size, backup/restore, the
  * two-column help, our own toasts) live in PORT_LABELS below.
  *
- * Only cs/nl are supported languages (docs/038); the legacy 14-language data is
- * reused as-is where a key exists, and PORT_LABELS carries cs/nl/en.
+ * Supported languages are cs, en (docs/090) and the hidden nl (docs/038); the
+ * legacy 14-language data is reused as-is where a key exists, and PORT_LABELS
+ * carries cs/nl/en.
  */
 
 import { loadSettings } from "./storage/settingsStorage";
@@ -259,7 +260,7 @@ const PORT_LABELS: Record<string, { cs: string; nl: string; en: string }> = {
   loading: { cs: "Načítání…", nl: "Laden…", en: "Loading…" },
 };
 
-/** The active dialog/UI language (cs/nl), read live so a change takes effect on
+/** The active dialog/UI language (cs/en/nl), read live so a change takes effect on
  *  the next lookup (the Options panel is rebuilt on each open). */
 export function currentLang(): string {
   return loadSettings().lang;

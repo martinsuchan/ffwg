@@ -3,8 +3,9 @@
 Running record of the level-solver work, one file per notable milestone.
 
 Separate from the repo-root `docs/`, which logs the browser port. The two share
-the game's rules and the level content, but nothing else: this tree is a C#
-console app with no rendering, no Lua, no audio and no UI, so mixing the logs
+the game's rules and the level content, but nothing else: this tree is a console
+solver (C#, and since 043 its Rust port, now the primary one) with no rendering,
+no Lua, no audio and no UI, so mixing the logs
 would make both harder to read. When a change here depends on something the
 browser port established, cite it as `docs/NNN` (repo root) to keep the
 cross-reference unambiguous.

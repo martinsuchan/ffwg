@@ -56,7 +56,9 @@ scripts\new-doc.ps1 "<slug>"   # scaffold the next docs/NNN entry + add it to th
   quirks at load time in the consuming code (see `web/CLAUDE.md`). The one exception is
   `legacy/solution/`. It holds the **best known** solution per level, which `/sandbox`
   replays. Where the solver found a shorter one (`solver/solutions/`), the original
-  moved to `legacy/solution/old/` and is kept there. Do this only when the user asks.
+  moved to `legacy/solution/old/` and is kept there. Promote a shorter solution without
+  asking, once it is smoothed and both `ffsolve verify` and the web replay say Solved (the
+  steps are in `solver/solutions/README.md`); report it, and commit only when asked.
   The originals are **not** part of the game distribution: they come from Brian Raiter's
   *Fish Fillets Solution Archive* (https://muppetlabs.com/~breadbox/fillets/), which collects
   the shortest known solution per level from various players (it now also lists several of

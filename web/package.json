@@ -10,14 +10,14 @@
     "test:e2e": "node tests/run.mjs"
   },
   "dependencies": {
-    "@mediabunny/aac-encoder": "1.64.0",
-    "mediabunny": "1.64.0",
-    "phaser": "^4.2.0",
+    "@mediabunny/aac-encoder": "1.66.7",
+    "mediabunny": "1.66.7",
+    "phaser": "^4.3.0",
     "wasmoon": "^1.16.0"
   },
   "devDependencies": {
-    "playwright": "^1.61.0",
-    "typescript": "^5.7.0",
-    "vite": "^6.0.0"
+    "playwright": "^1.66.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3"
   }
 }

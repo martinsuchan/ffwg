@@ -57,7 +57,8 @@ gone (left the room, or a dead fish removed) it holds `gone_base + gone_code`.
 - **`StateKeyCodec::legacy`** keeps docs/027's layout byte for byte. Its golden file is
   `codec-legacy.csv`, the old `codec.csv`, which equals C#'s keys. The **window
   optimiser** keeps it: window ids derive from the compact key and persist in `--state`
-  files that C# shares, and its window memory limits stay as they were.
+  files that C# shares, and its window memory limits stay as they were. (docs/049 later
+  moved the window's own state table to the new key; the ids still use this one.)
 
 ### 2. Layout table (`layout_table.rs`, `solver_key.rs`)
 

@@ -47,7 +47,7 @@ in `main.ts` (gated on `import.meta.env.DEV`, so it never ships in production).
 | `01-worldmap` | boot, 4 mask-driven corner buttons + hover reveal, dot-sized node hover (docs/027/038/039) |
 | `02-pedometer` | solved-node pedometer: masked buttons, numbers.png digits, localized solver text, clean map, Cancel (docs/039/040) |
 | `03-level-and-back` | loading a level from the map, and browser Back returning to it (docs/027/040) |
-| `04-settings` | dialog/voice language setting wiring + persistence (docs/038) |
+| `04-settings` | dialog/voice language setting wiring + persistence, UI strings and map names localized (cs/en/nl; en voiced from cs), the Options language row (cs + en) rebuilding itself in the new language (docs/038, 090) |
 | `05-levels-load` | **all** map levels load their Lua + survive live ticks, headless; plus a host-binding sweep: every function legacy `registerFunc()`s for the level context (`LevelScript.cpp`, `Planner.cpp`, `Scripter.cpp`; 58, minus an allowlist of 8 undo/status fns) is bound in each live engine (docs/024/028/033/035/082) |
 | `06-solutions-validate` | **all** `legacy/solution/*.lua` replay to solved through the ported engine; a solution with no `legacy/script/<level>/` would be skipped as "no-level" (none today) (docs/022/023/024/035/082/083) |
 | `07-sandbox-mode` | `/` gates progression (only the root node open), `/sandbox` unlocks every node (docs/045) |
@@ -57,10 +57,10 @@ in `main.ts` (gated on `import.meta.env.DEV`, so it never ships in production).
 | `11-zx-effect` | emulator's room runs the `zx` draw effect: one model on the effect canvas, exact ZX corner colours (lossless emulator atlas), steps once per cycle (docs/084) |
 | `12-mirror-effect` | submarine's mirror: capture + shader right after the mirror (last model) and before the UI, body sprite hidden, camera framebuffer on; a real glass pixel equals its mirrored source left of the mirror (docs/084) |
 | `13-solution-compare` | sandbox compare (key C): the state diff on synthetic input, every `legacy/solution/old` original lined up with its replacement (segments tile both, diffs start/end in shared states, twin items as a set), and the scene: level music, arrow steps, playing redhat's difference with the shorter side waiting (docs/086) |
-| `15-windoze-replay` | windoze's replay plays the big fish's unrecorded blocked push before move 163, so the live script hands control to the extra couple (unbusy while they move, normal fish busy until both are out); every fish is drawn facing its side, also in a held busy pose (docs/035, 088) |
 | `14-replay-bands-and-back` | the replay's hint line and media buttons in bands above/below the room (narrowest room noground + barrel; step counter stays in the room), and browser Back from replay and compare to the level, then to the map, with one Back after Esc (docs/087) |
+| `15-windoze-replay` | windoze's replay plays the big fish's unrecorded blocked push before move 163, so the live script hands control to the extra couple (unbusy while they move, normal fish busy until both are out); every fish is drawn facing its side, also in a held busy pose (docs/035, 088) |
 
-`05`, `06` and `09` are the slowest (~52 s / ~39 s / ~28 s, headless Chromium against the dev server).
+`05`, `09`, `06`, `14` and `13` are the slowest (~15 s / ~13 s / ~12 s / ~10 s / ~10 s, headless Chromium against the dev server); the whole suite takes about 1.5 minutes.
 
 ## Production build (separate)
 

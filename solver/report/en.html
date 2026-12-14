@@ -16,7 +16,7 @@
  <div class="wrap">
   <div class="top"><span>Fish Fillets – Next Generation · solver · status on 11 Dec 2026</span><a href="index.html" hreflang="cs">Česká verze</a></div>
   <h1>Two fish, 81 rooms and a computer looking for the shortest way out</h1>
-  <p class="lead">Over four months we built a solver that has <b>proven</b> the shortest possible solution for 18 levels, shortened the best publicly available solutions on 14 levels by 248 moves in total, and set new records on 9 levels of the game's hall of fame. On the rest of the game it hits a wall, and that is where we are looking for new ideas and new people.</p>
+  <p class="lead">Over four months we built a solver that has <b>proven</b> the shortest possible solution for 18 levels, shortened the best publicly available solutions on 14 levels by 250 moves in total, and set new records on 9 levels of the game's hall of fame. On the rest of the game it hits a wall, and that is where we are looking for new ideas and new people.</p>
   <div class="strip">
    <figure><img src="img/wc.webp" alt="Level wc: a small room with a toilet and two fish" width="345" height="330"><figcaption><span class="tag t-ok">proven optimal</span><b>wc · 100 moves</b>Solved in a fraction of a second.</figcaption></figure>
    <figure><img src="img/society.webp" alt="Level society: a narrow room with a steel bar" width="360" height="210"><figcaption><span class="tag t-ok">proven optimal</span><b>society · 110 moves</b>517 M positions, 11 GB of memory, 4 minutes.</figcaption></figure>
@@ -26,7 +26,7 @@
   <div class="figs">
    <div class="fig1"><div class="num">18</div><div class="lab">levels with a proven shortest solution</div></div>
    <div class="fig1"><div class="num">14</div><div class="lab">levels shorter than the public solution archive</div></div>
-   <div class="fig1"><div class="num">−248</div><div class="lab">moves saved in total</div></div>
+   <div class="fig1"><div class="num">−250</div><div class="lab">moves saved in total</div></div>
    <div class="fig1"><div class="num">9</div><div class="lab">new hall-of-fame records</div></div>
   </div>
  </div>
@@ -51,7 +51,7 @@
    <li><b>An astronomical number of states.</b> A state is the position and facing of both fish plus the position of every movable item. Even small levels have on the order of 10<sup>16</sup>–10<sup>17</sup> possible placements, large ones far more.</li>
    <li><b>Walking costs moves.</b> In Sokoban, two states that differ only in where the player stands can be merged. Not here: every stroke counts, so the fish positions never drop out of the state.</li>
    <li><b>Items have no targets.</b> In most levels no item has a goal square, so Sokoban's classic lower bound (matching boxes to goals) does not exist.</li>
-   <li><b>Solutions are long:</b> from 39 moves (cannons) to 1999 (map).</li>
+   <li><b>Solutions are long:</b> from 39 moves (cannons) to 1997 (map).</li>
   </ul>
  </div>
 </div>
@@ -160,14 +160,14 @@
     <li><b><code>smooth</code></b> reorders the result so it reads like a person's (<code>DdDdDd</code> → <code>DDDddd</code>) without changing its length.</li>
    </ul>
   </div>
-  <figure class="shot"><img src="img/map.webp" alt="Level map: a cabin with a map and many items" width="720" height="495"><figcaption><b>map</b>: 2127 → 1999 moves in about 10 hours of window runs. Gabor Braun's record is 1541 – it apparently takes an entirely different route, which a window cannot find.</figcaption></figure>
+  <figure class="shot"><img src="img/map.webp" alt="Level map: a cabin with a map and many items" width="720" height="495"><figcaption><b>map</b>: 2127 → 1997 moves in about 10 hours of window runs and a minute of a deep run. Gabor Braun's record is 1541 – it apparently takes an entirely different route, which a window cannot find.</figcaption></figure>
  </div>
 
  <h3>Which solutions got shorter</h3>
  <div class="scroll"><table class="stack">
   <thead><tr><th>level</th><th class="n">original (archive)</th><th class="n">ours</th><th class="n">saved</th><th class="n">hall of fame (original)</th><th>status</th></tr></thead>
   <tbody>
-   <tr><td>map</td><td class="n">2127</td><td class="n">1999</td><td class="n">−128</td><td class="n">1541</td><td class="bad">record not yet</td></tr>
+   <tr><td>map</td><td class="n">2127</td><td class="n">1997</td><td class="n">−130</td><td class="n">1541</td><td class="bad">record not yet</td></tr>
    <tr><td>barrel</td><td class="n">1237</td><td class="n">1195</td><td class="n">−42</td><td class="n">1229</td><td class="good">new record −34</td></tr>
    <tr><td>hole</td><td class="n">465</td><td class="n">439</td><td class="n">−26</td><td class="n">459</td><td class="good">new record −20</td></tr>
    <tr><td>propulsion</td><td class="n">1964</td><td class="n">1940</td><td class="n">−24</td><td class="n">1964</td><td class="good">new record −24</td></tr>
@@ -255,7 +255,7 @@
   <div class="card"><h3>Milestone searches</h3><p>From the corals analysis: proving the optimum backwards from the end of a known solution is cheap (from move 155: 0.36 M expansions; from move 108: 49 M), and a search to a sub-goal such as <code>C.y&lt;=9</code> splits an impossible task into feasible ones. A prototype was built outside the repository; it belongs in <code>ffsolve</code> as <code>solve --prefix --goal</code>.</p></div>
   <div class="card"><h3>Compared with Sokoban</h3><p>Sokoban solvers (Rolling Stone, YASS, Festival – which in 2020 became the first to solve all 90 levels of the XSokoban set) rest on player-position normalisation, a lower bound from matching boxes to goals, deadlock tables and tunnel macros – and they mostly look for <i>a</i> solution, not the shortest. Here walking costs moves, items have no goals, and gravity and death come on top. What transfers: deadlocks (we have them) and abstraction/PDBs (we do not yet).</p></div>
   <div class="card"><h3>An AI harness: the way, or not yet?</h3><p><code>ffgame</code> gives an agent a text map, macros, and on the full track A* for sub-goals. Results: all 11 of the 12 tutorial scenarios that were played, solved optimally (the twelfth was not played because of an account limit), <code>cabin1</code> at its optimum of 168 (6.5–8.5 min), <code>society</code> solved but at 354 moves against 110, <code>corals</code> and <code>cabin2</code> unsolved after hours. Verdict: not for records yet. The promising split is that the model plans milestones and the exact search fills them in.</p></div>
-  <div class="card"><h3>Where the most is to gain</h3><p>Records still ahead of us: <code>map</code> (1999 / 1541), <code>linux</code> (650 / 596), <code>floppy</code> (944 / 890), <code>atlantis</code> (570 / 531), <code>hanoi</code> (432 / 402). Windows found no way to the record on any of them, so they apparently need an entirely different route – better search from the start, not bigger windows.</p></div>
+  <div class="card"><h3>Where the most is to gain</h3><p>Records still ahead of us: <code>map</code> (1997 / 1541), <code>linux</code> (650 / 596), <code>floppy</code> (944 / 890), <code>atlantis</code> (570 / 531), <code>hanoi</code> (432 / 402). Windows found no way to the record on any of them, so they apparently need an entirely different route – better search from the start, not bigger windows.</p></div>
  </div>
 </div></section>
 

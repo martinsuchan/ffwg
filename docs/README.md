@@ -110,3 +110,5 @@ Other standing files: [BACKLOG.md](BACKLOG.md) (open items + FF NG feature compa
 - [086](086-2026-11-21-solution-compare.md) — Solution compare in the sandbox: two solutions side by side, lined up by game states (key C)
 - [087](087-2026-11-22-replay-bands-and-back.md) — The replay's controls in bands outside the room; browser Back leaves replay/compare for the level
 - [088](088-2026-12-03-windoze-replay-control-swap.md) — windoze replay: the unrecorded push and the fish facing
+- [089](089-2026-12-14-dependency-update.md) — Dependency update: Vite 8, TypeScript 7, Phaser 4.3, MSTest 4.5
+- [090](090-2026-12-14-english-language.md) — English in the Options: English subtitles and UI with the Czech voice (speechLang)

@@ -69,5 +69,5 @@ python -c "from fft import solve_wave as S; S.solve('push-chain')"
 python -c "from fft import astar as A; A.astar('swim-turn')"
 ```
 
-Python 3.13 and NumPy only. The C# comparisons need the solver's Release build
+Python 3.15 and NumPy only (3.13 works too). The C# comparisons need the solver's Release build
 (`scripts\build-solver.ps1`).

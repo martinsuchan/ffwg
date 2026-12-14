@@ -6,8 +6,8 @@ background: `solver/README.md`. Milestone log: `solver/docs/` (convention in
 
 ## What it is
 
-A C#/.NET 11 console app (`ffsolve`) that finds or proves shortest solutions for Fish
-Fillets levels: puzzle simulation only (move, push, fall, die, escape) plus search. No
+A console solver (`ffsolve-rs` in Rust, `ffsolve` in C#/.NET 11) that finds or proves
+shortest solutions for Fish Fillets levels: puzzle simulation only (move, push, fall, die, escape) plus search. No
 rendering, Lua, audio or UI. Independent of `web/`; shares only the rules and level content.
 
 **Two implementations, Rust is primary.** `rust/` (`ffsolve-rs`) is a 1:1 port with
@@ -51,9 +51,9 @@ For long searches use `ffsolve-rs`: since docs/047 about 21–25 bytes per state
 limit, 1.5x–3.3x the states per GB of docs/046 (which had 13 % more than C#), and faster (1.2x the C# JIT build at the port,
 docs/043; docs/045 then gained another 1.2x serially and about 3x on 12-thread long runs;
 docs/046 a further 1.5x serially, while long runs are bound by the serial merge into the
-store). Its A\* keys are its own (position tables + a layout table, docs/047); the window
-optimiser keeps C#'s key layout (`StateKeyCodec::legacy`) because window ids persist in
-`--state`. In C#, the JIT build beats the AOT exe on long runs (dynamic PGO).
+store). Its state tables use its own keys (position tables + a layout table, docs/047; the
+window optimiser's too since docs/049), but window ids still come from C#'s key layout
+(`StateKeyCodec::legacy`), because they persist in `--state` files C# shares. In C#, the JIT build beats the AOT exe on long runs (dynamic PGO).
 
 ## Invariants
 

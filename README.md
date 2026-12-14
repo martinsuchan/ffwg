@@ -13,6 +13,21 @@ subtitles, menus, fullscreen, and the final-level posters + ending all working.
 See [`docs/BACKLOG.md`](docs/BACKLOG.md) for a full feature comparison against the
 original and the list of what's still open.
 
+## Screenshots
+
+Click a picture for the full size.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><a href="docs/screenshots/worldmap.webp"><img src="docs/screenshots/worldmap.webp" alt="The world map with about 30 levels solved across every branch"></a><br><em>World map, partly solved</em></td>
+    <td align="center" width="50%"><a href="docs/screenshots/duckie.webp"><img src="docs/screenshots/duckie.webp" alt="Level duckie"></a><br><em>Adventure with Pink Duckie</em></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/screenshots/viking1.webp"><img src="docs/screenshots/viking1.webp" alt="Level viking1"></a><br><em>The Last Voyage</em></td>
+    <td align="center"><a href="docs/screenshots/dump.webp"><img src="docs/screenshots/dump.webp" alt="Level dump"></a><br><em>Real Chaos</em></td>
+  </tr>
+</table>
+
 ## What's in the box
 
 - **81 playable levels** driven by the original Lua content, at their real grid
@@ -22,10 +37,11 @@ original and the list of what's still open.
 - **Save / load** (multiple slots per level) and **watchable replays** with
   pause / step / speed controls, plus **export of a replay as an MP4 video**
   (H.264 + AAC, rendered in the browser).
-- **Czech dialogs, voice-over, music, and subtitles** (colour-coded per speaker),
-  plus built-in impact/death sounds. (Dutch is fully built but hidden for now —
-  see the backlog.)
-- **Menus**: Options (volume, subtitles, on-screen size, progress backup/restore),
+- **Czech or English** dialogs and subtitles (colour-coded per speaker), with the
+  original Czech voice-over (the game has almost no English voice), plus music and
+  built-in impact/death sounds. (Dutch is fully built but hidden for now — see
+  the backlog.)
+- **Menus**: Options (language, volume, subtitles, on-screen size, progress backup/restore),
   an F1 controls popup, the intro movie, and the credits scroll.
 - **Progress backup/restore** to a human-readable JSON file, so your solved
   levels and saves survive clearing browser data.
@@ -125,6 +141,11 @@ progress backup/restore, replay → MP4 export, the plan interrupt on a fish's
 death or exit, the ZX and mirror draw effects, the solution compare view, the
 replay's layout and browser Back, and windoze's scripted hand-over in a replay.
 
+The other trees have their own suites: `scripts\build-solver-rs.ps1` (Rust
+solver), `scripts\build-solver.ps1` (C# solver, ~1,660 MSTest tests) and
+`scripts\test-transformer.ps1` (`-Full` checks every level against the solver,
+about an hour).
+
 ## Repository layout
 
 - [`web/`](web/) — the browser port: TypeScript + Phaser + Vite. This is the
@@ -132,9 +153,14 @@ replay's layout and browser Back, and windoze's scripted hand-over in a replay.
 - [`legacy/`](legacy/) — the original C++/SDL1.2/Lua source, kept as reference and
   as the source of the Lua content that's reused at runtime. See
   [`legacy/README`](legacy/README) to build/run the original.
-- [`solver/`](solver/) — a separate C#/.NET console solver (`ffsolve`), a WPF
-  level editor with a live view of the search (`ffedit`), and a text CLI for AI
-  agents to play levels (`ffgame`); see [`solver/README.md`](solver/README.md).
+- [`solver/`](solver/) — a separate level solver that finds or proves shortest
+  solutions. Two implementations of the same algorithm: `ffsolve-rs`
+  ([`solver/rust/`](solver/rust/README.md)), a 1:1 Rust port and now the primary
+  solver, and the original C#/.NET `ffsolve`, kept as the frozen reference. The C#
+  tree also holds a WPF level editor with a live view of the search (`ffedit`) and a
+  text CLI for AI agents to play levels (`ffgame`); see
+  [`solver/README.md`](solver/README.md). Solutions it found that are shorter than
+  the archive's are bundled with the game's `/sandbox`.
 - [`transformer/`](transformer/) — looped transformers with hand-written (never
   trained) weights that run the game's physics, checked move by move against the
   solver; see [`transformer/README.md`](transformer/README.md).
@@ -146,11 +172,13 @@ replay's layout and browser Back, and windoze's scripted hand-over in a replay.
   `publish.ps1` (deployable package), `start.ps1` / `stop.ps1` (restart / stop the
   dev server), `build.ps1` (type-check + production build, `-Preview` to serve
   it), `test.ps1` (e2e suite), `new-doc.ps1` (scaffold a log entry),
-  `build-solver.ps1` (build + test the solver), `export-levels.ps1` (regenerate
+  `build-solver-rs.ps1` / `build-solver.ps1` (build + test the Rust / C# solver),
+  `compare-solvers.ps1` (C# vs Rust benchmark), `export-levels.ps1` (regenerate
   the solver's level JSON from the Lua content), `play-agent.ps1` (a Claude Code
   agent plays a level through `ffgame`), `test-transformer.ps1` (the transformer
-  tree's tests), plus the lower-level
-  asset-conversion scripts `setup.ps1` orchestrates.
+  tree's tests), `check-lua-compat.ps1` (compile every legacy `.lua` with the
+  browser's Lua 5.4), plus the lower-level asset-conversion scripts `setup.ps1`
+  orchestrates.
 - [`CLAUDE.md`](CLAUDE.md) — repo-wide notes for AI assistants, with per-tree details in
   [`web/CLAUDE.md`](web/CLAUDE.md), [`solver/CLAUDE.md`](solver/CLAUDE.md),
   [`transformer/CLAUDE.md`](transformer/CLAUDE.md) and

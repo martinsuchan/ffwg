@@ -13,8 +13,8 @@ puzzle physics line-for-line to TypeScript, and re-implement the C++ "host API" 
 original C++/Lua and match it; deliberate deviations are documented in their `docs/NNN`.
 Inputs: keyboard + mouse done; gamepad/touch not yet.
 
-Stack: **Phaser 4** (`phaser@^4.2.0`), **wasmoon** (`wasmoon@^1.16.0`, Lua 5.4/WASM),
-TypeScript + Vite. Grid cell = 15 px (`legacy/src/level/View.h` `SCALE`).
+Stack: **Phaser 4** (`phaser@^4.3.0`), **wasmoon** (`wasmoon@^1.16.0`, Lua 5.4/WASM),
+TypeScript 7 + Vite 8. Grid cell = 15 px (`legacy/src/level/View.h` `SCALE`).
 
 ## Source map (`web/src/`)
 
@@ -70,8 +70,10 @@ TypeScript + Vite. Grid cell = 15 px (`legacy/src/level/View.h` `SCALE`).
 - **Rendering:** per-level + shared-fish texture atlases (042); camera-zoom render scale for
   the Game-size setting and fullscreen (064, 065); native F11 only (066).
 - **Audio:** decode each sound sprite once into an `AudioBuffer`, play regions concurrently
-  (polyphonic `DialogStack`) (043). Dialog language default **cs** (text + voice); per-line
-  en voice fallback when a line has no localized clip (060); language switch hidden (075).
+  (polyphonic `DialogStack`) (043). Dialog language default **cs** (text + voice); the
+  Options offer cs + en, and en text is voiced in Czech (`speechLang`: every sound path
+  uses the speech language, every dialog file the text language) (090); per-line en voice
+  fallback when a line has no localized clip (060); nl built but not offered (075).
 - **Content serving:** legacy files are fetched at `/legacy/` — dev middleware in
   `vite.config.ts`, copied into `publish/` for prod (041, 042).
 - **Modes:** `/` = real progression + own solutions only; `/sandbox` = all unlocked +

@@ -12,6 +12,7 @@ use super::shared::{IMPOSSIBLE, MADE_BY_FISH_STEP, MADE_BY_TURN, MOVE_SYMBOL, Sh
 use super::{LadderRung, WindowHeuristic, WindowOutcome};
 use crate::bucket_queue::BucketQueue;
 use crate::relaxed_distance::RelaxedDistance;
+use crate::solver_key::SolverKey;
 use crate::state_store::StateStore;
 use crate::thread_clock::ThreadClock;
 
@@ -26,6 +27,9 @@ const TARGET_ONLY_FLAG: u8 = 2; // stored only as a possible target (store_prune
 pub(super) struct WindowSearch {
     s: Arc<Shared>,
     room: Room,
+    /// The state table's key, with this search's own layout table, emptied
+    /// at the start of every window (a ladder keeps it across its rungs).
+    key: SolverKey,
     store: StateStore,
     queue: BucketQueue,
     wide: Vec<u8>,
@@ -89,14 +93,20 @@ impl WindowSearch {
         let mut room = Room::new(s.level.clone()).expect("the level loaded once already");
         // Only the atomic block reads TouchDir (`AtomicBlock::try_play`).
         room.set_record_touches(s.block.is_some());
+        // A copy shares the template's layout table; clearing it gives this
+        // search a table of its own.
+        let mut key = s.search_key.clone();
+        key.clear();
+        let key_size = key.compact_size();
         WindowSearch {
             room,
-            store: StateStore::new(s.codec.compact_size()),
+            key,
+            store: StateStore::new(key_size),
             queue: BucketQueue::new(),
             wide: vec![0; s.reduction.state_key_size()],
-            compact: vec![0; s.codec.compact_size()],
-            parent: vec![0; s.codec.compact_size()],
-            goal: vec![0; s.codec.compact_size()],
+            compact: vec![0; key_size],
+            parent: vec![0; key_size],
+            goal: vec![0; key_size],
             undo: vec![ModelState::default(); s.mobile.len()],
             goal_fish: vec![(0, 0, false, false); s.fish_models.len()],
             fish_to_goal: vec![None; s.fish_models.len()],
@@ -105,8 +115,9 @@ impl WindowSearch {
             goal_past_block: false,
             // What one stored state costs this window: the store's fields and
             // key (13 + key bytes), its share of the bucket array (4-8) and of the
-            // queue (a 4-byte entry per push, one to two pushes a state).
-            bytes_per_state: s.codec.compact_size() as i64 + 13 + 8 + 8,
+            // queue (a 4-byte entry per push, one to two pushes a state). The
+            // layouts the key interned are charged on top (`memory_used`).
+            bytes_per_state: key_size as i64 + 13 + 8 + 8,
             complete: Vec::new(),
             track_complete: false,
             store_pruned: false,
@@ -154,6 +165,9 @@ impl WindowSearch {
             return (None, nodes, false);
         }
 
+        // A fresh window: the layouts of the last one are not needed (the
+        // target's key below is the first one interned).
+        self.key.clear();
         self.set_target(to);
 
         self.room.restore_from(from);
@@ -165,7 +179,7 @@ impl WindowSearch {
         self.store.clear();
         self.queue.clear();
         self.room.write_state_key_for(&mut self.wide, &self.s.mobile);
-        self.s.codec.encode(&self.wide, &mut self.compact);
+        self.key.encode(&self.wide, &mut self.compact);
         let (start, _) = oom(self.store.find_or_add(&self.compact));
         self.store.set_parent(start, -1);
         self.store.set_cost(start, 0);
@@ -212,7 +226,7 @@ impl WindowSearch {
                     Some(WindowOutcome::Stopped)
                 } else if s.window_ticks != i64::MAX && ThreadClock::now() - began > s.window_ticks {
                     Some(WindowOutcome::WindowTimeLimit)
-                } else if self.store.count() as i64 * self.bytes_per_state > s.window_memory_limit {
+                } else if self.memory_used(self.bytes_per_state) > s.window_memory_limit {
                     Some(WindowOutcome::MemoryLimit)
                 } else {
                     None
@@ -235,7 +249,7 @@ impl WindowSearch {
     fn set_target(&mut self, to: &RoomSnapshot) {
         self.room.restore_from(to);
         self.room.write_state_key_for(&mut self.wide, &self.s.mobile);
-        self.s.codec.encode(&self.wide, &mut self.goal);
+        self.key.encode(&self.wide, &mut self.goal);
         let s = self.s.clone();
         for i in 0..s.fish_models.len() {
             let m = *self.room.state(s.fish_models[i]);
@@ -311,6 +325,7 @@ impl WindowSearch {
         self.track_complete = true;
         self.store_pruned = store_pruned;
 
+        self.key.clear();
         self.store.clear();
         self.queue.clear();
         for flags in self.complete.iter_mut().flatten() {
@@ -319,7 +334,7 @@ impl WindowSearch {
 
         self.room.restore_from(from);
         self.room.write_state_key_for(&mut self.wide, &self.s.mobile);
-        self.s.codec.encode(&self.wide, &mut self.compact);
+        self.key.encode(&self.wide, &mut self.compact);
         let (start, _) = oom(self.store.find_or_add(&self.compact));
         self.store.set_parent(start, -1);
         self.store.set_cost(start, 0);
@@ -334,7 +349,7 @@ impl WindowSearch {
             // Re-score the table against this target.
             let count = self.store.count();
             for idx in 0..count {
-                self.s.codec.decode(self.store.key(idx), &mut self.wide);
+                self.key.decode(self.store.key(idx), &mut self.wide);
                 self.room.restore_mobile(&self.wide, &self.s.mobile);
                 let h = self.heuristic();
                 let g = self.store.cost(idx) as i32;
@@ -416,7 +431,7 @@ impl WindowSearch {
                 let s = &*self.s;
                 let cut = if s.window_ticks != i64::MAX && ThreadClock::now() - began > s.window_ticks {
                     Some(WindowOutcome::WindowTimeLimit)
-                } else if self.store.count() as i64 * (self.bytes_per_state + 1) > s.window_memory_limit {
+                } else if self.memory_used(self.bytes_per_state + 1) > s.window_memory_limit {
                     Some(WindowOutcome::MemoryLimit)
                 } else {
                     None
@@ -434,7 +449,7 @@ impl WindowSearch {
         let s = &*self.s;
         let mobile = &s.mobile[..];
         self.parent.copy_from_slice(self.store.key(node));
-        s.codec.decode(&self.parent, &mut self.wide);
+        self.key.decode(&self.parent, &mut self.wide);
         self.room.restore_mobile(&self.wide, mobile);
         self.room.save_mobile(&mut self.undo, mobile);
 
@@ -507,10 +522,10 @@ impl WindowSearch {
                 && self.room.last_move_was_fast()
                 && s.fish_slot[sym].is_some_and(|n| {
                     self.compact.copy_from_slice(&self.parent);
-                    s.codec.patch_model(self.room.models(), n, &mut self.compact)
+                    self.key.patch_model(self.room.models(), n, &mut self.compact)
                 });
             if !patched {
-                s.codec.encode_models(self.room.models(), &mut self.compact);
+                self.key.encode_models(self.room.models(), &mut self.compact);
             }
 
             // Neither fish can move again, or the turn kept only for the
@@ -565,6 +580,12 @@ impl WindowSearch {
         if self.track_complete {
             set_flag(&mut self.complete, node, if pruned { OPEN_FLAG } else { COMPLETE_FLAG });
         }
+    }
+
+    /// What this window's states hold, by the per-state estimate, plus the
+    /// item layouts its key interned for them.
+    fn memory_used(&self, bytes_per_state: i64) -> i64 {
+        self.store.count() as i64 * bytes_per_state + self.key.layout_bytes()
     }
 
     /// A lower bound on the moves still needed to reach the target state.

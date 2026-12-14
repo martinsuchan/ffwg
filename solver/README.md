@@ -5,6 +5,16 @@ proves the shortest one. No UI, no rendering, no dialogs, no scripting: just the
 puzzle simulation (moving, pushing, falling, dying, escaping) and a search over
 it.
 
+It exists twice, with the same commands, counts and output files:
+
+- **`ffsolve-rs`** ([`rust/`](rust/README.md)), a 1:1 Rust port and the **primary
+  solver**: faster, and it fits several times more states in the same RAM. New
+  solver work happens here. See [Rust port](#rust-port-ffsolve-rs) below.
+- **`ffsolve`** (C#/.NET 11, `src/`), the original and now the frozen reference
+  (it matches Rust at the tag `rust-parity`). It is still the only home of the
+  editor `ffedit`, the agent harness `ffgame` and the experimental solvers
+  (`--macro`, `--items`, `--layouts`, `--view`).
+
 Separate from the browser port in `web/`, which is a different effort with a
 different goal. The two share the game's rules and its level content, nothing
 else. See [`docs/`](docs) for this tree's log, and the repo-root `docs/` for the
@@ -35,16 +45,18 @@ solver/
 
 ## Getting started
 
-Needs the [.NET 11 SDK](https://dotnet.microsoft.com/download). From the repo
-root:
+For the Rust solver see [Rust port](#rust-port-ffsolve-rs) below (needs Rust,
+`scripts\build-solver-rs.ps1`). The C# tree needs the
+[.NET 11 SDK](https://dotnet.microsoft.com/download). From the repo root:
 
 ```
 scripts\build-solver.ps1              # build + run the tests
 scripts\build-solver.ps1 -Publish     # Native AOT exe, smoke test, then tests
 ```
 
-Everything below is written as `ffsolve <command>`. Without a published binary,
-run it from `solver/` as:
+Everything below is written as `ffsolve <command>`; `ffsolve-rs` takes the same
+commands and options (except the C#-only ones named in the Rust section). Without a
+published binary, run the C# tool from `solver/` as:
 
 ```
 dotnet run --project src\FishFillets.Cli -c Release -- <command> [options]
@@ -891,6 +903,12 @@ those. When a fix turns its rows green, delete the level's `known-bug:` entry.
 
 `ffsolve verify --all` does the corpus half on its own, which is what
 `build-solver.ps1 -Publish` uses to smoke-test the AOT binary.
+
+The Rust port has its own suite (`scripts\build-solver-rs.ps1`, or `cargo test
+--release` from `solver/rust`): the same corpus, physics digest, micro levels and
+oracle checks, plus golden files that pin its outputs (heuristic values, keys,
+window results, smoothed solutions, `info`, `trace`). See
+[rust/README.md](rust/README.md#golden-files-and-baselines).
 
 # Level data
 

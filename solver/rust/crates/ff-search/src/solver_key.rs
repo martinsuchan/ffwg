@@ -102,6 +102,16 @@ impl SolverKey {
         }
     }
 
+    /// What the layouts interned so far take, counted per layout (its record
+    /// and two index slots) rather than by capacity, which a clear keeps: the
+    /// window search's memory limit charges a window only what it added.
+    pub fn layout_bytes(&self) -> i64 {
+        match self {
+            SolverKey::Plain(_) => 0,
+            SolverKey::Split(s) => s.table.len() as i64 * (s.item_size as i64 + 8),
+        }
+    }
+
     /// Distinct item layouts so far (0 for the plain key).
     pub fn layouts(&self) -> usize {
         match self {

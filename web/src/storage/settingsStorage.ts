@@ -9,9 +9,19 @@
 
 const SETTINGS_KEY = "ffwg:settings";
 
-/** Dialog/voice language. Only cs and nl are fully converted (text + audio);
- *  the selector offers exactly these (docs/038). */
-export type DialogLang = "cs" | "nl";
+/** Dialog language. cs and nl are fully converted (text + audio, docs/038); en
+ *  has subtitles for every level but almost no English voice, so it is spoken
+ *  in Czech (speechLang, docs/090). The selector offers cs and en; nl stays hidden. */
+export type DialogLang = "cs" | "en" | "nl";
+
+/** The voice-over language for a subtitle language. The original kept them
+ *  apart (options `lang` + `speech`, ResDialogPack::findDialogSpeech); the data
+ *  has English voice for linux only (other en clips are songs and effects, still
+ *  used as the per-line en fallback), so English subtitles get the Czech voice,
+ *  as English players of the original usually chose. See docs/090. */
+export function speechLang(lang: DialogLang): DialogLang {
+  return lang === "en" ? "cs" : lang;
+}
 
 /** On-screen render scale (CSS zoom of the whole canvas). Standard/Large/Huge -
  *  the only three values the Options selector offers (docs/064). */
@@ -19,7 +29,7 @@ export type GameSize = 1 | 1.5 | 2;
 export const GAME_SIZES: GameSize[] = [1, 1.5, 2];
 
 export interface Settings {
-  /** Subtitle text + voice-over language (both switch together). */
+  /** Subtitle text language; the voice follows it via speechLang(). */
   lang: DialogLang;
   /** 0-100, applied as a flat multiplier by AudioManager (legacy
    *  volume_music/volume_sound). */
@@ -65,7 +75,7 @@ function clampVolume(v: unknown): number {
 export function sanitizeSettings(raw: unknown): Settings {
   const p = (raw && typeof raw === "object" ? raw : {}) as Partial<Settings>;
   return {
-    lang: p.lang === "nl" ? "nl" : "cs",
+    lang: p.lang === "nl" || p.lang === "en" ? p.lang : "cs",
     musicVolume: clampVolume(p.musicVolume ?? DEFAULT_SETTINGS.musicVolume),
     soundVolume: clampVolume(p.soundVolume ?? DEFAULT_SETTINGS.soundVolume),
     subtitles: p.subtitles !== false,

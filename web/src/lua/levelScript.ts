@@ -19,16 +19,22 @@ import {
   type ResolvedSound,
 } from "./dialogSound";
 import { createLuaEngine } from "./luaEngine";
-import { loadSettings } from "../storage/settingsStorage";
+import { loadSettings, speechLang } from "../storage/settingsStorage";
 import { getPlaytimeSeconds } from "../storage/playtime";
 
 /** Dialog language for both text and voice audio - Czech by default (docs/018:
  *  the original's home language with by far the most complete translation +
- *  voice-over coverage), now the player's Options setting (cs or nl, both fully
- *  converted). Read at level-load time, so the next level opened picks up a
+ *  voice-over coverage), now the player's Options setting (cs, en or nl;
+ *  en voices only the levels the original voiced in English, docs/090). Read at level-load time, so the next level opened picks up a
  *  change; the en fallback (docs/036) is unaffected. See docs/038. */
 function getDialogLang(): string {
   return loadSettings().lang;
+}
+
+/** The voice-over language: the dialog language, except English subtitles get
+ *  the Czech voice (speechLang, docs/090). Every sound path uses this one. */
+function getSpeechLang(): string {
+  return speechLang(loadSettings().lang);
 }
 
 /** legacy/script/share/level_creation.lua's TALK_INDEX_BOTH - a real actor
@@ -41,7 +47,7 @@ const TALK_INDEX_BOTH = -1;
  *  shared joke/border dialog pools. LevelScene preloads these so the first
  *  line plays without a network-fetch delay (docs/031). */
 export function levelSoundSpriteDirs(levelName: string): string[] {
-  const lang = getDialogLang();
+  const lang = getSpeechLang();
   const dirs = [
     levelDialogVoiceDir(levelName),
     "share",
@@ -68,7 +74,7 @@ export function levelSoundSpriteDirs(levelName: string): string[] {
 /** The sprite dir holding a level's own dialog voice (`<level>/<lang>`) - the
  *  urgent one to have decoded before the first line fires. See docs/031. */
 export function levelDialogVoiceDir(levelName: string): string {
-  return `${levelName}/${getDialogLang()}`;
+  return `${levelName}/${getSpeechLang()}`;
 }
 
 /** Own glue, not legacy content - wraps legacy/script/share/Pickle.lua's
@@ -699,8 +705,10 @@ export async function createLevelScript(
 ): Promise<LevelScript> {
   // Snapshot the language for the whole load (fetch paths, sound prefixes, etc.
   // below all use it) - the Options setting, read once here so this level loads
-  // consistently in cs or nl. See docs/038.
+  // consistently in one language (cs, en or nl). See docs/038, docs/090.
   const DIALOG_LANG = getDialogLang();
+  // ... and the voice's: the sound prefixes below use this one (docs/090).
+  const SPEECH_LANG = getSpeechLang();
   // All fetches run concurrently (one batch; code.lua's includes follow once
   // code.lua itself is in) - ~25 sequential awaits used to dominate the load
   // time. Execution order is fixed by the doString sequence further down, not
@@ -777,7 +785,8 @@ export async function createLevelScript(
     // dialogLoad() registers every dialog under its DEFAULT_LANG (first-seen)
     // definition, so these always come from en; loading en after the localized
     // file reproduces that without disturbing the localized dialogs. See docs/036.
-    optionalLegacyFile(`script/${levelName}/dialogs_en.lua`),
+    // In English the localized file already is dialogs_en.lua (docs/090).
+    DIALOG_LANG === "en" ? null : optionalLegacyFile(`script/${levelName}/dialogs_en.lua`),
     fetchLegacyFile(`script/${levelName}/models.lua`),
     fetchLegacyFile(`script/${levelName}/code.lua`),
     getAudioManifest(),
@@ -1106,7 +1115,7 @@ export async function createLevelScript(
         // audio-missing line even though en has the clip. The subtitle stays
         // the localized one; only the audio falls back. Compute the en dir by
         // swapping the trailing lang segment of currentSoundPrefix. See docs/060.
-        if (!soundPath && DIALOG_LANG !== "en") {
+        if (!soundPath && SPEECH_LANG !== "en") {
           const enCandidate = `${currentSoundPrefix.replace(/\/[^/]+\/$/, "/en/")}${name}.ogg`;
           if (audioManifest.has(enCandidate)) soundPath = enCandidate;
         }
@@ -1236,12 +1245,13 @@ export async function createLevelScript(
     lua.global.set("codename", levelName);
     // OptionAgent config lookup. The Lua only ever asks for "lang", "speech",
     // "package" and "version"; the Options screen exists now (docs/038), so
-    // "lang"/"speech" answer with the real setting (this port ties voice to the
-    // text language - there's no separate speech selector). Anything else
+    // "lang"/"speech" answer with the real setting (no separate speech selector
+    // here: the voice follows the text language via speechLang, docs/090). Anything else
     // returns "" - never null/undefined, both of which crash or misbehave in
     // wasmoon (docs/024). See docs/054.
     lua.global.set("options_getParam", (name: string) => {
-      if (name === "lang" || name === "speech") return DIALOG_LANG;
+      if (name === "lang") return DIALOG_LANG;
+      if (name === "speech") return SPEECH_LANG;
       // Cumulative seconds played across all sessions - legacy's persistent
       // `playtime` option (docs/061). The ending reads it to report how many
       // hours the whole game took.
@@ -1271,13 +1281,13 @@ export async function createLevelScript(
     // legacy/script/share/bordershout.lua, borejokes.lua, blackjokes.lua -
     // and level_dialog.lua's own default soundPrefix ("sound/"..codename..
     // "/") for a level's own dialogs file.
-    currentSoundPrefix = `sound/share/border/${DIALOG_LANG}/`;
+    currentSoundPrefix = `sound/share/border/${SPEECH_LANG}/`;
     await lua.doString(shoutDialogsSource);
-    currentSoundPrefix = `sound/share/borejokes/${DIALOG_LANG}/`;
+    currentSoundPrefix = `sound/share/borejokes/${SPEECH_LANG}/`;
     await lua.doString(boreDialogsSource);
-    currentSoundPrefix = `sound/share/blackjokes/${DIALOG_LANG}/`;
+    currentSoundPrefix = `sound/share/blackjokes/${SPEECH_LANG}/`;
     await lua.doString(blackDialogsSource);
-    currentSoundPrefix = `sound/${levelName}/${DIALOG_LANG}/`;
+    currentSoundPrefix = `sound/${levelName}/${SPEECH_LANG}/`;
     if (levelDialogsSource) await lua.doString(levelDialogsSource);
     // English fallback (docs/036): registers only dialogs the localized file
     // didn't (level_dialog.lua's dialogId no-ops for already-primed ones - and

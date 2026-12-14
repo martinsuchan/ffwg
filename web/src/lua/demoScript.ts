@@ -9,7 +9,7 @@ import {
   formatSubtitle,
   type ResolvedSound,
 } from "./dialogSound";
-import { loadSettings } from "../storage/settingsStorage";
+import { loadSettings, speechLang } from "../storage/settingsStorage";
 
 /** One movie cycle - the rate DemoScene ticks demoScript at, matching the
  *  original's ~100ms TimerAgent cadence the movie's planDelay() counts were
@@ -153,8 +153,10 @@ export async function createDemoScript(
 ): Promise<DemoScript> {
   const { dialogPrefix = "brief_", includeProgDemo = false } = opts;
   // The demo movie's voice/subtitle language follows the player's setting
-  // (cs/nl), same as levelScript.ts (docs/038).
+  // (cs/en/nl), same as levelScript.ts (docs/038, docs/090).
   const DIALOG_LANG = loadSettings().lang;
+  // English subtitles are spoken in Czech (speechLang, docs/090).
+  const SPEECH_LANG = speechLang(DIALOG_LANG);
   // All fetched concurrently; execution order is the doString sequence below.
   const [
     compatSource,
@@ -175,7 +177,7 @@ export async function createDemoScript(
     fetchLegacyFile(`script/${levelName}/${dialogPrefix}dialogs_${DIALOG_LANG}.lua`),
     fetchLegacyFile(demoFile),
     getAudioManifest(),
-    fetchSoundDurations([`${levelName}/${DIALOG_LANG}`]),
+    fetchSoundDurations([`${levelName}/${SPEECH_LANG}`]),
   ]);
 
   const lua = await createLuaEngine();
@@ -193,7 +195,7 @@ export async function createDemoScript(
   // See levelScript.ts: Lua's own dataPathSound() resolves against lang="" (a
   // malformed path) because dialogLoad() - the only thing that sets the lang -
   // is bypassed, so dialog_addDialog recomputes the real voice path itself.
-  const soundPrefix = `sound/${levelName}/${DIALOG_LANG}/`;
+  const soundPrefix = `sound/${levelName}/${SPEECH_LANG}/`;
 
   try {
     lua.global.set("codename", levelName);

@@ -27,9 +27,9 @@ import { t } from "../i18n";
  * applies live via the onVolumeChange callback.
  */
 
-/** Dutch isn't shipped for now (only cs content is packaged), so the cs/nl
- *  language switch is hidden - flip back to re-enable it. See docs/075. */
-const SHOW_LANGUAGE = false;
+/** The language row (cs/en, docs/090). It was hidden while Dutch was the only
+ *  other language (docs/075); Dutch stays out of LANGS. */
+const SHOW_LANGUAGE = true;
 
 const PANEL_W = 400;
 /** Tall enough for all rows; one row shorter when the language row is hidden. */
@@ -42,10 +42,11 @@ const SLIDER_W = 180;
  *  row labels (e.g. Dutch "Ondertiteling", "Game progress") not to overlap. */
 const CTRL_DX = 108;
 
-/** Language names shown as their own endonyms - never translated. */
+/** Language names shown as their own endonyms - never translated. nl is fully
+ *  built but not offered (its audio isn't part of the deployed package, docs/075). */
 const LANGS: Array<{ code: DialogLang; label: string }> = [
   { code: "cs", label: "Čeština" },
-  { code: "nl", label: "Nederlands" },
+  { code: "en", label: "English" },
 ];
 
 /** GameSize -> i18n key for the Standard/Large/Huge buttons. */
@@ -236,8 +237,16 @@ export class OptionsOverlay {
         .setDepth(3001)
         .setInteractive({ useHandCursor: true })
         .on("pointerdown", () => {
+          if (code === loadSettings().lang) return;
           saveSettings({ lang: code });
           refresh();
+          // Rebuild the panel so its own labels switch language at once. Deferred:
+          // hide() destroys this button, so not from inside its own handler.
+          this.scene.time.delayedCall(0, () => {
+            if (!this.isShowing) return;
+            this.hide();
+            this.show();
+          });
         });
       this.add(btn);
       buttons.push({ code, text: btn });

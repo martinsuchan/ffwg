@@ -385,6 +385,7 @@ map;28;4;full;2073;2063;879;857;22;0;0;25;;600;6;92970573;869.0;;2026-11-21
 map;32;1;manhattan;2075;2075;2074;443;0;;1631;;5000000;;;85669288;600.2;old optimiser: node-limit hits not logged (counted as ruled out), run time limit, tail windows included;2026-11-20
 map;32;4;full;2063;2033;1009;976;33;0;0;29;;600;6;571890621;5634.2;;2026-11-21
 map;36;4;full;2033;2001;842;777;47;18;0;;;600;6;1314227693;12951.3;;2026-11-22
+map;44;0;full;1999;1997;68;67;1;0;0;;;;3.1;42023961;60.1;deep, run time limit;2026-12-13
 nowall;16;1;manhattan;420;420;419;419;0;;0;;5000000;;;750663;4.0;old optimiser: node-limit hits not logged (counted as ruled out), tail windows included;2026-11-21
 nowall;20;1;manhattan;420;420;419;419;0;;0;;5000000;;;3033504;15.9;old optimiser: node-limit hits not logged (counted as ruled out), tail windows included;2026-11-21
 nowall;24;1;manhattan;420;420;419;419;0;;0;;5000000;;;10633417;57.7;old optimiser: node-limit hits not logged (counted as ruled out), tail windows included;2026-11-21

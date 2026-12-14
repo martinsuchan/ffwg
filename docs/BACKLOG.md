@@ -43,8 +43,8 @@ Legend: ✅ full parity · ➕ port adds beyond the original · 🟡 partial/sim
 | On-screen size (100/150/200%) + crisp text | fixed | **Game-size setting** (docs/064) | ➕ |
 | Fullscreen | yes (F11) | native F11, aspect-preserving (docs/066) | ✅ |
 | Keybindings (restart/help/save/load/steps/subs/menu/fullscreen) | yes | matched (docs/067/068) | ✅ |
-| Localization | ~15 languages | **cs shipped; nl built but hidden** (docs/073/075) | 🟡 |
-| Separate speech-vs-text language | yes | omitted (voice tied to text) | ❌ (intentional) |
+| Localization | ~15 languages | **cs + en** (en = English text, Czech voice); nl built but hidden (docs/073/075/090) | 🟡 |
+| Separate speech-vs-text language | yes | no selector; en text gets the cs voice (docs/090) | 🟡 (intentional) |
 | Input: keyboard + mouse | yes | ported (docs/016/017) | ✅ |
 | Input: gamepad | yes | not implemented | ❌ |
 | Input: touch | (SDL, n/a) | pointer partly covers it; no dedicated scheme | 🟡 |
@@ -98,11 +98,13 @@ recompile; a "was §X.N" in §3 refers to the previous compile's numbering.
     (docs/026/027)
 
 ### E. Audio / dialog / subtitles
-12. **Shipped language is `cs` only.** `nl` is fully built (text + per-line en
-    voice fallback) but the switch is **hidden** (docs/075) and nl audio isn't in
-    the deployed package (docs/073). The original ships ~15 languages via
-    `select_lang.lua` (`dialogLoad()` is deliberately bypassed here). Re-enable
-    `SHOW_LANGUAGE` + ship nl audio to restore it. (docs/015/018/038/073/075)
+12. **Offered languages are `cs` and `en`** (docs/090). English has subtitles for
+    every level but English voice only for linux, so it plays the Czech voice
+    (`speechLang`), like the original's separate speech option. `nl` is fully
+    built (text + per-line en voice fallback) but not in the selector, and nl
+    audio isn't in the deployed package (docs/073/075). The original ships ~15
+    languages via `select_lang.lua` (`dialogLoad()` is deliberately bypassed
+    here); adding one = a `LANGS` entry + its audio. (docs/015/018/038/073/075/090)
 13. **No per-`(name,lang)` `ResDialogPack` fallback** — the en voice fallback is a
     targeted reproduction; country variants (`de_CH`→`de`→en) and the speech
     selector are not modelled. (docs/060)

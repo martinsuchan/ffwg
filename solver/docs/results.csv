@@ -34,7 +34,7 @@ cannons;;Silver's Ship;39;Pavel Danihelka;39;39;30;27;16;yes;astar;;39;149973;24
 kitchen;;Silver's Ship;564;Josef Peterka;564;;51;34;19;no;astar;;184;282025984;347095928;410,4;memory limit reached (free RAM);2026-12-09;1,0935;53,9
 cabin2;;Silver's Ship;383;David Glass;383;;28;24;8;no;astar;;220;515543040;546539873;630,0;memory limit reached (free RAM);2026-12-09;1,0567;32,2
 captain;;Silver's Ship;417;Erik Hajduk;417;;41;29;22;no;astar;;180;271601664;326689365;587,5;memory limit reached (free RAM);2026-12-09;1,1263;55,3
-map;;Silver's Ship;1541;Gabor Braun;1999;;48;33;23;no;astar;;55;229629952;278488125;385,0;memory limit reached (commit);2026-12-09;1,2436;53,6
+map;;Silver's Ship;1541;Gabor Braun;1997;;48;33;23;no;astar;;55;229629952;278488125;385,0;memory limit reached (commit);2026-12-09;1,2436;53,6
 elevator1;;City In the Deep;200;Pavel Danihelka;200;;34;36;7;no;astar;;167;837234688;940836184;458,4;memory limit reached (commit);2026-12-12;1,0772;23,8
 city;;City In the Deep;481;Gabor Braun;485;;50;23;15;no;astar;;111;341893120;404947558;549,5;memory limit reached (free RAM);2026-12-09;1,1797;44,9
 ufo;;City In the Deep;283;Gabor Braun;283;;48;30;16;no;astar;;280;955392000;1018595060;459,5;memory limit reached (free RAM);2026-12-12;1,0281;22,0
