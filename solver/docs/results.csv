@@ -1,14 +1,14 @@
 ﻿name;derivedFrom;branch;best;bestAuthor;bundled;our;width;height;items;proven;method;source;bound;expanded;stored;seconds;status;recorded;growth;bytesPerState
 start;;Fish House;54;Pavel Danihelka;54;54;29;27;5;yes;astar;;54;206435;285873;0,0;solved;2026-12-12;;27,5
-briefcase;;Fish House;225;Pavel Danihelka;225;;48;37;8;;;;;;;;;;;
-cellar;;Fish House;375;Pavel Danihelka;375;;40;35;14;no;astar;;325;914120704;1013629709;486,7;memory limit reached (free RAM);2026-12-12;1,0907;22,3
+briefcase;;Fish House;225;Pavel Danihelka;225;225;48;37;8;yes;layers;;225;307134;307135;0,5;solved;2026-12-19;;114,0
+cellar;;Fish House;375;Pavel Danihelka;375;375;40;35;14;yes;layers;;375;4177722963;4177722965;774,4;solved;2026-12-19;;3,6
 library;;Fish House;111;Pavel Danihelka;111;111;21;37;18;yes;astar;;111;4500822;5069409;1,4;solved;2026-12-12;;24,9
 stairs;;Fish House;163;Pavel Danihelka;163;163;40;30;6;yes;astar;;163;18807217;19534369;5,0;solved;2026-12-12;;24,4
-broom;;Fish House;193;Ivo Danihelka;193;;36;33;11;no;astar;;144;843382784;975192718;451,9;memory limit reached (commit);2026-12-12;1,1030;22,7
-reef;;Fish House;169;Pavel Danihelka;169;;52;15;6;no;astar;;104;507793408;579294421;705,7;memory limit reached (commit);2026-12-09;1,1101;30,2
+broom;;Fish House;193;Ivo Danihelka;193;193;36;33;11;yes;layers;;193;9428228381;9428228381;1550,4;known solution proven shortest;2026-12-19;;1,5
+reef;;Fish House;169;Pavel Danihelka;169;;52;15;6;no;layers;;152;4827320164;4827320164;1076,2;no solution within 151 moves;2026-12-19;1,1101;2,0
 wc;;Fish House;100;Pavel Danihelka;100;100;23;22;4;yes;astar;;100;75326;75698;0,0;solved;2026-12-12;;27,2
-hanoi;;Branch of the New Generation;402;David Glass;432;;57;21;17;no;astar;;305;912424960;952643193;437,2;memory limit reached (free RAM);2026-12-12;1,0286;23,0
-hanoi-simple;hanoi;Branch of the New Generation;402;David Glass;432;;57;21;16;no;astar;;279;400000000;419235973;595,1;node limit reached;2026-12-03;;
+hanoi;;Branch of the New Generation;402;David Glass;402;402;57;21;17;yes;layers;;402;7235842004;7235842004;1578,0;solved;2026-12-19;;2,7
+hanoi-simple;hanoi;Branch of the New Generation;402;David Glass;402;;57;21;16;no;astar;;279;400000000;419235973;595,1;node limit reached;2026-12-03;;
 rush;;Branch of the New Generation;852;Miroslav Olšák;852;;37;37;15;no;astar;;197;299597824;312507657;337,0;memory limit reached (commit);2026-12-09;1,0460;47,1
 fdto;;Branch of the New Generation;243;Masaaki Irie;243;;33;23;21;no;astar;;117;227442688;350774264;431,2;memory limit reached (free RAM);2026-12-09;1,4528;53,6
 rotate;;Branch of the New Generation;213;Masaaki Irie;213;213;28;14;15;yes;astar;;213;375085799;377038553;130,0;solved;2026-12-12;;23,1
@@ -19,7 +19,7 @@ keys;;Branch of the New Generation;281;Erik Hajduk;281;;22;22;15;no;astar;;111;4
 linux;;Branch of the New Generation;596;Zmiter Nikitin;650;;29;32;13;no;astar;;152;442372096;472482443;552,4;memory limit reached (free RAM);2026-12-09;1,0644;37,8
 submarine;;Ship Wrecks;83;Pavel Danihelka;83;83;37;15;6;yes;astar;;83;103877;108297;0,0;solved;2026-12-12;;24,5
 party1;;Ship Wrecks;236;Mark Byers;236;;52;33;16;no;astar;;142;296218624;402388685;421,8;memory limit reached (free RAM);2026-12-09;1,2765;48,4
-elk;;Ship Wrecks;257;Pavel Danihelka;257;;45;32;7;no;astar;;172;477581312;496810755;561,2;memory limit reached (free RAM);2026-12-09;1,0425;32,5
+elk;;Ship Wrecks;257;Pavel Danihelka;257;257;45;32;7;yes;layers;;257;1746000180;1746000180;263,4;solved;2026-12-19;;5,2
 wreck;;Ship Wrecks;91;Hynek Vychodil;91;91;28;20;7;yes;astar;;91;682864;799069;0,2;solved;2026-12-12;;23,8
 viking1;;Ship Wrecks;119;Pavel Danihelka;119;119;36;29;11;yes;astar;;119;349156008;362222616;151,3;solved;2026-12-12;;23,4
 airplane;;Ship Wrecks;235;Johannes Drescher;235;;45;27;9;no;astar;;102;442630144;496004950;636,3;memory limit reached (free RAM);2026-12-09;1,0972;34,8
@@ -32,12 +32,12 @@ cabin1;;Silver's Ship;168;Pavel Danihelka;168;168;24;22;7;yes;astar;;168;7035363
 snowman;;Silver's Ship;66;Pavel Danihelka;66;66;29;22;4;yes;astar;;66;26259052;28783284;6,5;solved;2026-12-12;;23,0
 cannons;;Silver's Ship;39;Pavel Danihelka;39;39;30;27;16;yes;astar;;39;149973;248686;0,1;solved;2026-12-12;;26,8
 kitchen;;Silver's Ship;564;Josef Peterka;564;;51;34;19;no;astar;;184;282025984;347095928;410,4;memory limit reached (free RAM);2026-12-09;1,0935;53,9
-cabin2;;Silver's Ship;383;David Glass;383;;28;24;8;no;astar;;220;515543040;546539873;630,0;memory limit reached (free RAM);2026-12-09;1,0567;32,2
+cabin2;;Silver's Ship;383;David Glass;383;;28;24;8;no;layers;;308;4087690603;4087690603;1517,1;no solution within 307 moves;2026-12-19;1,0567;3,6
 captain;;Silver's Ship;417;Erik Hajduk;417;;41;29;22;no;astar;;180;271601664;326689365;587,5;memory limit reached (free RAM);2026-12-09;1,1263;55,3
 map;;Silver's Ship;1541;Gabor Braun;1997;;48;33;23;no;astar;;55;229629952;278488125;385,0;memory limit reached (commit);2026-12-09;1,2436;53,6
-elevator1;;City In the Deep;200;Pavel Danihelka;200;;34;36;7;no;astar;;167;837234688;940836184;458,4;memory limit reached (commit);2026-12-12;1,0772;23,8
+elevator1;;City In the Deep;200;Pavel Danihelka;200;200;34;36;7;yes;layers;;200;1813367111;1813367111;386,3;solved;2026-12-19;;5,2
 city;;City In the Deep;481;Gabor Braun;485;;50;23;15;no;astar;;111;341893120;404947558;549,5;memory limit reached (free RAM);2026-12-09;1,1797;44,9
-ufo;;City In the Deep;283;Gabor Braun;283;;48;30;16;no;astar;;280;955392000;1018595060;459,5;memory limit reached (free RAM);2026-12-12;1,0281;22,0
+ufo;;City In the Deep;283;Gabor Braun;283;283;48;30;16;yes;layers;;283;1122070892;1122070892;280,3;solved;2026-12-18;;3,2
 columns;;City In the Deep;283;Josef Peterka;283;;40;30;51;no;astar;;114;417107968;497585502;670,9;memory limit reached (free RAM);2026-12-09;1,1255;34,0
 pavement;;City In the Deep;500;Erik Hajduk;512;;47;36;21;no;astar;;159;242634752;333769740;402,4;memory limit reached (free RAM);2026-12-09;1,2328;56,5
 pyramid;;City In the Deep;246;Johan Rönnblom;246;;43;28;16;no;astar;;115;279965696;385776163;550,1;memory limit reached (free RAM);2026-12-09;1,2054;45,7
@@ -53,8 +53,8 @@ corridor;;UFO;523;Amic Frouvelle;521;;34;37;25;no;astar;;200;314503168;342689340
 experiments;;UFO;706;Zmiter Nikitin;702;;48;35;76;no;astar;;87;76759040;109337826;176,2;memory limit reached (commit);2026-12-09;1,2737;134,1
 propulsion;;UFO;1962;Martin Suchan;1940;;41;38;20;no;astar;;76;250232832;295552771;381,4;memory limit reached (commit);2026-12-09;1,1938;48,2
 electromagnet;;UFO Exit;458;David Glass;458;;48;20;21;no;astar;;66;201404416;273946273;355,7;memory limit reached (commit);2026-12-09;1,2722;51,0
-corals;;Coral reef;242;David Glass;252;;28;25;5;no;astar;;142;792649728;967225741;502,7;memory limit reached (commit);2026-12-12;1,1402;23,2
-labyrinth;;Coral reef;278;Mark Byers;278;;43;38;3;no;astar;;238;929640448;969698213;457,0;memory limit reached (commit);2026-12-12;1,0355;23,0
+corals;;Coral reef;242;David Glass;252;;28;25;5;no;layers;;172;3385248505;3385248505;804,4;no solution within 171 moves;2026-12-19;1,1402;4,6
+labyrinth;;Coral reef;278;Mark Byers;278;278;43;38;3;yes;layers;;278;1644727600;1644727600;252,7;solved;2026-12-18;;8,7
 imprisoned;;Coral reef;275;Josef Peterka;275;;47;39;22;no;astar;;169;257105920;344614176;461,4;memory limit reached (free RAM);2026-12-09;1,2297;58,3
 society;;Coral reef;110;Radovan Málek;110;110;24;14;10;yes;astar;;110;419854724;516808548;238,1;solved;2026-12-12;;23,0
 creatures;;Coral reef;447;Josef Peterka;447;;43;35;19;no;astar;;219;335581184;367281918;460,7;memory limit reached (free RAM);2026-12-09;1,0549;50,2
@@ -67,9 +67,9 @@ chest;;Treasure Cave;271;Zmiter Nikitin;271;;39;31;22;no;astar;;93;225964032;339
 alibaba;;Treasure Cave;459;Gabor Braun;459;;40;30;42;no;astar;;217;155488256;233860134;695,2;memory limit reached (free RAM);2026-12-09;1,5450;81,9
 cave;;Treasure Cave;186;Josef Peterka;186;;32;28;10;no;astar;;138;754708480;952035584;418,0;memory limit reached (commit);2026-12-12;1,2056;23,3
 grail;;Treasure Cave;1681;Zmiter Nikitin;1689;;51;36;40;no;astar;;98;146751488;162984544;217,3;memory limit reached (commit);2026-12-09;1,1234;85,0
-computer;;Dump;156;Josef Peterka;156;;36;27;10;no;astar;;147;903626752;1015726328;512,3;memory limit reached (free RAM);2026-12-12;1,0670;22,3
+computer;;Dump;156;Josef Peterka;156;156;36;27;10;yes;layers;;156;1688395536;1688395536;280,0;solved;2026-12-18;;8,3
 noground;;Dump;44;Heiko Luettges;44;44;19;19;5;yes;astar;;44;93313;102927;0,0;solved;2026-12-12;;26,9
-bathroom;;Dump;90;Josef Peterka;90;;31;32;26;no;astar;;76;442486784;835602235;407,4;memory limit reached (free RAM);2026-12-12;1,5702;26,1
+bathroom;;Dump;90;Josef Peterka;90;;31;32;26;no;layers;;86;3398695562;3398695562;3691,4;no solution within 85 moves;2026-12-19;1,5702;4,5
 duckie;;Dump;96;Martin Suchan;96;96;27;21;10;yes;astar;;96;41293222;51931050;15,0;solved;2026-12-12;;24,0
 puzzle;;Dump;142;Fern Lopesbr;142;;53;39;31;no;astar;;84;186273792;265146202;392,3;memory limit reached (free RAM);2026-12-09;1,2648;70,3
 dump;;Dump;426;Josef Peterka;426;;43;32;34;no;astar;;210;230445056;272426600;639,8;memory limit reached (free RAM);2026-12-09;1,1713;69,6
@@ -81,5 +81,5 @@ windoze;;Secret Computer;525;Zmiter Nikitin;525;;45;33;35;;;;;;;;;;;
 hardware;;Secret Computer;629;Zmiter Nikitin;629;;40;27;17;no;astar;;157;307224576;363323354;544,9;memory limit reached (free RAM);2026-12-09;1,1158;47,6
 floppy;;Secret Computer;890;Aleš Zimmermann;944;;51;35;12;no;astar;;77;279756800;326765026;395,0;memory limit reached (commit);2026-12-09;1,1763;43,1
 redhat;;Branch of the New Generation;283;Martin Suchan;283;;33;31;12;no;astar;;97;351416320;455453534;588,5;memory limit reached (free RAM);2026-12-09;1,1790;39,6
-ending;;;;;;;29;27;5;;;;;;;;;;;
+ending;;;;;34;34;29;27;5;yes;astar;;34;8899;14252;0,0;solved;2026-12-19;;34,9
 windoze-bonus;;;;;;;19;13;6;;;;;;;;;;;

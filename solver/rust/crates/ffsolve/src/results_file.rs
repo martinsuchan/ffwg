@@ -21,6 +21,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ff_physics::{Corpus, LevelLoader};
+use ff_search::layer_search::LayerResult;
 use ff_search::solver::{SolveResult, Solver};
 
 use crate::cli::parse_int;
@@ -34,9 +35,10 @@ use crate::windows_locale::WindowsLocale;
 pub struct LevelResult {
     /// Shortest solution found so far, or 0 if none.
     pub moves: i32,
-    /// Whether that length was proven shortest (plain A* at weight 1).
+    /// Whether that length was proven shortest (plain A* at weight 1, or layers).
     pub proven: bool,
-    /// "astar" | "macro" | "window" - how it was found.
+    /// "astar" | "layers" (Rust only, solver/docs/050) | "macro" | "window" - how
+    /// it was found.
     pub method: String,
     /// The level the search actually ran on, when that is not this level: a
     /// hand-simplified room (docs/006) whose answer was replayed against the
@@ -80,7 +82,36 @@ impl LevelResult {
             recorded: today_utc(),
         }
     }
+
+    /// One finished layer search (solver/docs/050). `moves` is a solution that it
+    /// proved shortest: found by it, or known before.
+    pub fn from_layers(result: &LayerResult, moves: Option<&str>) -> LevelResult {
+        LevelResult {
+            moves: moves.map_or(0, |m| m.encode_utf16().count() as i32),
+            proven: moves.is_some(),
+            method: LAYERS.to_string(),
+            source: String::new(),
+            bound: result.least_moves,
+            expanded: result.expanded as i64,
+            stored: result.stored as i64,
+            seconds: cs_round(result.elapsed.as_secs_f64(), 1),
+            status: if moves.is_some() && result.moves.is_none() {
+                KNOWN_IS_SHORTEST.to_string()
+            } else {
+                result.status.clone()
+            },
+            recorded: today_utc(),
+            growth: 0.0,
+            bytes_per_state: cs_round(result.bytes as f64 / result.stored as f64, 1),
+        }
+    }
 }
+
+const LAYERS: &str = "layers";
+
+/// The status of a layer search that found nothing shorter than the known
+/// solution, as opposed to "solved", where it found one itself.
+const KNOWN_IS_SHORTEST: &str = "known solution proven shortest";
 
 /// One row of the results table: the facts about a level, and what the solver
 /// has managed on it (C# `ResultsRow`). Only `run` is recorded data; the rest
@@ -406,7 +437,13 @@ impl ResultsFile {
                 || (run.moves == existing.moves
                     && run.proven == existing.proven
                     && run.bytes_per_state > 0.0
-                    && existing.bytes_per_state <= 0.0));
+                    && existing.bytes_per_state <= 0.0)
+                // A solution of our own says more than a proof about a known one.
+                || (run.moves == existing.moves
+                    && run.proven
+                    && run.status == "solved"
+                    && existing.method == LAYERS
+                    && existing.status != "solved"));
 
         if better {
             let kept_bound = existing.bound.max(run.bound);
@@ -424,10 +461,14 @@ impl ResultsFile {
                 existing.stored = run.stored;
                 existing.seconds = run.seconds;
                 existing.status = run.status;
+                // A layer search does not measure growth; A*'s still holds.
+                if run.method != LAYERS {
+                    existing.growth = run.growth;
+                }
+
                 existing.method = run.method;
                 existing.source = run.source;
                 existing.recorded = run.recorded;
-                existing.growth = run.growth;
                 existing.bytes_per_state = run.bytes_per_state;
             }
         } else if existing.moves == 0 && existing.growth <= 0.0 && run.growth > 0.0 {

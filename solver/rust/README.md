@@ -2,7 +2,7 @@
 
 A 1:1 port of the C# solver (`solver/src`) to Rust, to measure whether Rust is faster than
 .NET 11 at the same algorithm. Rules of the port: physics stays bit-identical
-(`physics-digest.csv`, all 81 recorded solutions), search counts stay identical
+(`physics-digest.csv`, all 82 recorded solutions), search counts stay identical
 (expanded/stored/f), and outputs that other tools read stay byte-identical. The editor
 (`ffedit`) and harness (`ffgame`) are not ported.
 
@@ -172,13 +172,15 @@ parent links `i32` (-1 = root), costs/estimates `u16`, queue items `u32`.
 | `work_heuristic::WorkHeuristic` | `WorkHeuristic` | `build(&Level, &Room, walls, penalty)`, `estimate(&Room)` |
 | `level_reduction::LevelReduction` | `LevelReduction` | `compute/safe/verified(&Arc<Level>, ..) -> Result`; pub `walls`, `mobile_models`, `frozen_models`; `throw_if_frozen_moved -> Result<(), String>` (C# message); `with_frozen` (hidden, tests) |
 | `corridor::{Corridor, verify_replay, is_supported, model_cells}` | Rust only | `Corridor::build(&LevelJson, &Arc<Level>, moves, margin) -> Result<Corridor, String>`: the level narrowed around a solution, as a pure restriction (region, supported frozen items, downward-closed `kept`, appended wall, stats), guard included (solver/docs/044) |
+| `layer_search::{solve, LayerOptions, LayerResult, Outcome}` | Rust only | `solve(&Arc<Level>, &LevelReduction, &LayerOptions { bound, .. }) -> Result<LayerResult>`: breadth-first search for a solution of at most `bound` moves (solver/docs/050, 051). `Solved` (a shortest one), `Exhausted` (none exists) or `Stopped`; `least_moves` is the lower bound it proved, `layers` the size of every layer. `number::StateNumber`: a state as one integer (layout id × fish positions, at most 56 bits; all levels but windoze fit). The exact visited set (`table`) is private |
+| `tutorial::{Tutorial, BRIEFCASE, solve}` | Rust only | briefcase, whose script plays a part of the level (solver/docs/052): `Tutorial::of(level) -> Option`, `starts`, `play`, `allows(&mut Room, moves) -> bool`; `solve(&Arc<Level>, &LevelReduction, &Tutorial, &LayerOptions) -> Result<LayerResult>` |
 | `stuck_analysis::{StuckAnalysis, ShapeTables}` | `StuckAnalysis` | `mobile`, `mobile_with(.., &ShapeTables, fixed_solid) -> (mobile, solid)`, `fixed_solid`, `solid_cells`, `can_still_leave`, `fits`, `can_leave`; the per-level `ShapeTables` replace C#'s `ConditionalWeakTable`s |
 
 ## Solver API (wave 2b)
 
 | Rust | C# | Notes |
 |---|---|---|
-| `stuck_detector::{StuckDetector, Probe, Verdict}` | `StuckDetector` | `Sync`; verdict cache = 64 `Mutex<HashMap<Box<[u8]>, VerdictHandle>>` shards (C# `ConcurrentDictionary`), dropped wholesale at 2^18 layouts or 256 MB (`trim_if_full`); `new_probe()` per thread (two-entry front); `layout_verdict -> VerdictHandle` (`Open`/`Dead` point at statics, only `Analysed(Arc<Verdict>)` counts references; derefs to `Verdict`), `evaluate(&Verdict, &Room, h, use_distances)`, `no_way_out`, `write_layout` |
+| `stuck_detector::{StuckDetector, Probe, Verdict}` | `StuckDetector` | `Sync`; verdict cache = 64 `Mutex<HashMap<Box<[u8]>, VerdictHandle>>` shards (C# `ConcurrentDictionary`), dropped wholesale at 2^18 layouts or 256 MB (`trim_if_full`; Rust only: the layer search allows more by the free memory, `set_cache_limit`); `new_probe()` per thread (two-entry front); `layout_verdict -> VerdictHandle` (`Open`/`Dead` point at statics, only `Analysed(Arc<Verdict>)` counts references; derefs to `Verdict`), `evaluate(&Verdict, &Room, h, use_distances)`, `no_way_out`, `write_layout` |
 | `solver::{Solver, SolveOptions, SolveResult, PartialOrderMode}` | `Solver` (+`.Parallel`) | `Solver::new(&Arc<Level>, Option<LevelReduction>) -> Result`; `solve(&SolveOptions) -> SolveResult`; `memory_bytes`, `growth`, `layers`, `stuck_pruned/raised/active/first_prune_at`; options and result fields as C# (`snake_case`, `SolveOptions::default()` = C# defaults, struct update for `with`) |
 
 - **Counts are identical to C#** (expanded, generated, stored, f, answer), serial and
@@ -315,7 +317,8 @@ the dropped features. One module per command in `crates/ffsolve/src/commands/`.
 
 | command | notes |
 |---|---|
-| `solve`, `solve --all \| --levels-list` | records into results.csv unless `--no-record` (plain A* only, solver/docs/042) |
+| `solve`, `solve --all \| --levels-list` | records into results.csv unless `--no-record` (solver/docs/042) |
+| `solve <level> --layers [--bound N]` | Rust only: `layer_search` instead of A* (solver/docs/050). The default bound is one move less than the known solution; "no solution" then proves that one shortest and records it. Method `layers`; a stopped run is not recorded. `--table GB --forget`: a full table drops its oldest states (solver/docs/053). briefcase goes to `tutorial::solve`, and only this way (solver/docs/052) |
 | `solve <level> --corridor` | Rust only: A* on the level narrowed to a corridor around the best known solution (`--margin N`, `--corridor-from FILE.lua`, `--corridor-json PATH`; ff-search `corridor`, solver/docs/044). Never recorded; the answer is replayed on the original; no optimality claim for the level |
 | `improve <level>`, `improve <level> --deep` | window-results.csv rows exactly when C# writes them (plain: one per size unless `--no-window-record`, `--symbols`, `--atomic`; deep: one stride-0 row unless `--no-window-record`/`--no-record`); never results.csv. `--state` files and window ids are identical, so either tool resumes the other's |
 | `ladder <level>` | `--log` CSV as C# |
@@ -357,7 +360,7 @@ the dropped features. One module per command in `crates/ffsolve/src/commands/`.
   key yields two models; legend tokens split on spaces only.
 - Corpus: index.json lists 82 levels; `levels/` also holds `windoze-bonus` and
   `hanoi-simple` (hand-made, `sourceLevel` set) plus `images.json`. The world map has 81
-  entries: `ending` is `branch_setEnding`, not a node. 81 solutions in `legacy/solution`,
+  entries: `ending` is `branch_setEnding`, not a node. 82 solutions in `legacy/solution`,
   13 originals in `old/`.
 - Cargo 1.100 puts test executables under `target/.../build/<crate>/<hash>/out/`;
   `Corpus::resolve` walks up from there fine.

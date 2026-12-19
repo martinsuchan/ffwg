@@ -1,2 +1,2 @@
 
-saved_moves = 'rUrruuuurrrrrrLLLRRLLLrrUUURrlluuRRlurrurrruuuRURURRURRRUUU'
+saved_moves = 'UrrruuuurrrrrrLLLRRLLLUUURrrrlluulurrurrruuuRRRURURRURRRUUU'

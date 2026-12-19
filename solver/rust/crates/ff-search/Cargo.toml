@@ -143,3 +143,11 @@ harness = false
 [[test]]
 name = "corridor"
 harness = false
+
+[[test]]
+name = "layer_search"
+harness = false
+
+[[test]]
+name = "tutorial"
+harness = false

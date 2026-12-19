@@ -72,9 +72,9 @@ public sealed class ReferenceSolutionTests
     {
         int count = TestCorpus.Instance.LevelsWithSolutions().Count();
         Assert.AreEqual(
-            81,
+            82,
             count,
-            $"expected 81 levels with both geometry and a solution, found {count}. " +
+            $"expected 82 levels with both geometry and a solution, found {count}. " +
             "If level content changed, re-run scripts\\export-levels.ps1 and update this number.");
     }
 }

@@ -2,7 +2,9 @@
 
 Solutions the solver produced and that are worth keeping: **shorter than the
 archive's** (Brian Raiter's *Fish Fillets Solution Archive*), or the solver's own independent answer for a
-level it solved outright (`gems`, matching the hall of fame). One file per level,
+level it solved outright: `briefcase`, `gems`, `computer`, `labyrinth`, `ufo`, `elevator1`, `elk`
+and `cellar`, all as long as the hall of fame's and proven shortest, and `ending`, the bonus level
+"At Home", which neither the archive nor the hall of fame has. One file per level,
 named after the **real** level even when the search ran on a hand-simplified copy
 — the move string is only kept here once it has been replayed against the real
 one. In the game's own format:

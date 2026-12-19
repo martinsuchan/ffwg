@@ -80,6 +80,9 @@ Consequence for the whole effort: **`briefcase` and `windoze` are the two levels
 whose scripting touches play**, and neither can be compared on physics alone. The
 solver should not be pointed at them. No solution file was kept.
 
+*(Since [docs/052](052-2026-12-19-briefcase-tutorial.md) the Rust solver knows briefcase's
+tutorial: with it 225 is the proven shortest.)*
+
 ## What was built
 
 **`RelaxedDistance`** — per-model lower bound on moves-to-exit, by 0-1 BFS over a

@@ -32,9 +32,9 @@ fn main() {
             );
         }),
         case("CorridorCli::no_solution_is_a_usage_error", || {
-            let (code, out, err) = ffsolve(&["solve", "ending", "--corridor", "--no-record", "--quiet"]);
+            let (code, out, err) = ffsolve(&["solve", "hanoi-simple", "--corridor", "--no-record", "--quiet"]);
             assert_eq!(code, 2, "{out}\n{err}");
-            assert!(err.contains("--corridor needs a known solution of 'ending'"), "{err}");
+            assert!(err.contains("--corridor needs a known solution of 'hanoi-simple'"), "{err}");
         }),
         case("CorridorCli::not_with_a_batch", || {
             let (code, out, err) = ffsolve(&["solve", "--all", "--corridor", "--no-record"]);

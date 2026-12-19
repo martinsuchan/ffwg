@@ -17,6 +17,7 @@ use ff_physics::{Corpus, Level, Room, SolutionValidator};
 use ff_search::memory_status::MemoryStatus;
 use ff_search::site_scheduler::SiteJob;
 use ff_search::solution_diff::SolutionDiff;
+use ff_search::tutorial::Tutorial;
 use ff_search::window_optimizer::{
     AtomicBlock, ContainsBlockedFn, KnownBarrenFn, OptimizeResult, SiteClimbOptions, SitesFn, StartedFn, TextFn,
     WindowDoneFn, WindowHeuristic, WindowOptimizer, WindowOptions, WindowOrder, WindowOutcome, WindowReport,
@@ -26,7 +27,7 @@ use crate::cli::{
     CommandResult, NEWLINE, has_flag, pad_left, pad_right, parse_double, parse_int, parse_long, read_all_text,
     read_saved_moves, solution_file_text, take_option,
 };
-use crate::commands::solve::processor_count;
+use crate::commands::solve::{needs_layers, processor_count};
 use crate::deep_run::DeepRun;
 use crate::format::{cs_round, custom, fixed, n0};
 use crate::grow_policy::GrowPolicy;
@@ -234,6 +235,10 @@ pub(crate) fn improve(corpus: &Corpus, args: &[String]) -> CommandResult {
     }
 
     let name = args[1].clone();
+    if Tutorial::of(&name).is_some() {
+        errln!("{}", needs_layers(&name));
+        return Ok(2);
+    }
 
     // --deep (solver/docs/032) searches only around the sites where the solution
     // already differs from the game's original, as big as memory allows: by

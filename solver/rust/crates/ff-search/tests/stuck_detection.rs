@@ -13,7 +13,10 @@ use std::sync::Arc;
 
 use common::micro_checks;
 use common::reference_bfs;
+use ff_physics::Room;
+use ff_search::level_reduction::LevelReduction;
 use ff_search::solver::{SolveOptions, Solver};
+use ff_search::stuck_detector::{CACHE_BYTE_LIMIT, StuckDetector};
 use ff_testkit::{Trial, case, run};
 
 const CLASS: &str = "StuckDetectionTests";
@@ -42,6 +45,7 @@ fn main() {
         }));
     }
 
+    trials.push(case(format!("{CLASS}::Stuck_CacheLimitChangesNoVerdict"), cache_limit));
     trials.push(case(format!("{CLASS}::Stuck_ProbationSwitchesOffOnlyAUselessRule"), probation));
     run(trials);
 }
@@ -145,6 +149,38 @@ fn probation() {
     assert!(useful.stuck_pruned() > 0, "wc: pruned {}", useful.stuck_pruned());
     assert!(useful.stuck_first_prune_at() <= 5_000, "wc: first prune at {}", useful.stuck_first_prune_at());
     assert_eq!(Some(100), length(&kept.moves));
+}
+
+/// A cache too small for a single verdict gives the same ones as a large one, only each
+/// is worked out every time. Rust only: the layer search sets the limit by the free memory.
+fn cache_limit() {
+    let level = Arc::new(ff_testkit::micro_level("two-fish-wedge").build());
+    let reduction = LevelReduction::compute(&level).unwrap();
+    let histories = ["", "d", "dr", "dd", "ddr", "DDDDD", "drDDDDD", "DDDDDdr"];
+    let ask = |limit: i64| {
+        let detector = StuckDetector::new(&level, &reduction, &reduction.mobile_models).unwrap();
+        detector.set_cache_limit(limit);
+        let mut dead = Vec::new();
+        for moves in histories.iter().chain(&histories) {
+            let mut room = Room::new(Arc::clone(&level)).unwrap();
+            assert!(moves.chars().all(|m| room.apply_move(m)), "setup: '{moves}' is not possible");
+            let mut key = vec![0; reduction.state_key_size()];
+            room.write_state_key_for(&mut key, &reduction.mobile_models);
+            dead.push(detector.no_way_out(&room, &key, &mut detector.new_probe()));
+            detector.trim_if_full();
+            assert!(!detector.is_full(), "limit {limit}: still full after a trim");
+        }
+
+        (dead, detector.analyses(), detector.cached_bytes())
+    };
+
+    let (dead, analyses, kept) = ask(CACHE_BYTE_LIMIT);
+    assert!(dead.contains(&true) && dead.contains(&false), "setup: {dead:?}");
+    assert!(analyses <= histories.len() as i64 && kept > 0, "{analyses} analyses, {kept} bytes");
+    // Room for one entry, as entries are counted too, and for no distance map.
+    let (same, more, left) = ask(CACHE_BYTE_LIMIT >> 18);
+    assert_eq!(same, dead);
+    assert!(more > analyses && left == 0, "{more} analyses, {left} bytes left");
 }
 
 /// Puts the solver's room into the state after `moves` and asks its NoWayOut.

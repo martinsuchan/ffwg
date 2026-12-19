@@ -335,6 +335,29 @@ impl StateKeyCodec {
         true
     }
 
+    /// How many values slot `n` can take (solver/docs/050: the layer search numbers
+    /// a fish's states itself).
+    pub(crate) fn slot_values(&self, n: usize) -> u64 {
+        self.slots[n].gone_base + self.slots[n].gone_flags.len() as u64
+    }
+
+    /// Slot `n`'s value for its model's state, below [`slot_values`](Self::slot_values).
+    #[inline]
+    pub(crate) fn slot_field(&self, n: usize, m: &ModelState) -> u64 {
+        self.field(n, m.x as i32, m.y as i32, m.key_flags())
+    }
+
+    /// The x, y and wide flags byte that a value of slot `n` stands for.
+    pub(crate) fn slot_state(&self, n: usize, field: u64) -> (i16, i16, u8) {
+        let slot = &self.slots[n];
+        if field >= slot.gone_base {
+            return (-1000, -1000, slot.gone_flags[(field - slot.gone_base) as usize]);
+        }
+
+        let (x, y) = slot.table.place[(field >> slot.flag_bits) as usize];
+        (x, y, slot.in_flags[(field & ((1u64 << slot.flag_bits) - 1)) as usize])
+    }
+
     #[inline(always)]
     fn encode_from(&self, compact: &mut [u8], read: impl Fn(usize) -> (i32, i32, u8)) {
         if compact.len() < self.compact_size {

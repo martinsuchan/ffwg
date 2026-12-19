@@ -53,11 +53,15 @@ docs/043; docs/045 then gained another 1.2x serially and about 3x on 12-thread l
 docs/046 a further 1.5x serially, while long runs are bound by the serial merge into the
 store). Its state tables use its own keys (position tables + a layout table, docs/047; the
 window optimiser's too since docs/049), but window ids still come from C#'s key layout
-(`StateKeyCodec::legacy`), because they persist in `--state` files C# shares. In C#, the JIT build beats the AOT exe on long runs (dynamic PGO).
+(`StateKeyCodec::legacy`), because they persist in `--state` files C# shares. To prove a
+known solution shortest, use `solve <level> --layers` (docs/050, docs/051): 3-9 bytes per state and
+about 2x A*'s speed, but it needs the known length as a bound. If the states do not fit, add
+`--table GB --forget` (docs/053). briefcase has a search of its own there,
+which counts the moves of the level's tutorial; any other search finds 219 moves nobody can play (docs/052). In C#, the JIT build beats the AOT exe on long runs (dynamic PGO).
 
 ## Invariants
 
-- **Physics must stay byte-identical to the real game.** All 81 recorded solutions
+- **Physics must stay byte-identical to the real game.** All 82 recorded solutions
   (`legacy/solution/`) must replay to Solved, and the physics digest (seeded random-walk
   fingerprint) must not change unless physics is meant to change. Rust reads
   `rust/tests-data/physics-digest.csv` if present, else C#'s `tests/.../Micro/physics-digest.csv`.

@@ -5,8 +5,7 @@
 //!
 //! Not ported: `--macro`, `--items`, `--layouts` (the experimental solvers)
 //! and `--view*` (the live view); they print "not supported in ffsolve-rs" and
-//! exit 2. Every run is recorded into `docs/results.csv` as in C# (plain A*
-//! only, so always) unless `--no-record`: the level's own row, plus, for a
+//! exit 2. Every run is recorded into `docs/results.csv` as in C# unless `--no-record`: the level's own row, plus, for a
 //! hand-simplified level whose answer replays on its source, the source's row
 //! (unproven, no bound).
 //!
@@ -14,6 +13,11 @@
 //! corridor around its best known solution (ff-search `corridor`): never
 //! recorded, the answer replayed on the original level, no optimality claim
 //! for the level.
+//!
+//! `--layers` (solver/docs/050) runs ff-search's `layer_search` instead of A*: is
+//! there a solution of at most `--bound` moves? By default one move less than the
+//! known solution, so that a "no" proves that one shortest. briefcase, where the level's
+//! script plays a part itself, can only be solved this way (solver/docs/052).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -23,9 +27,11 @@ use std::time::{Duration, Instant};
 
 use ff_physics::{Corpus, Level, LevelLoader, Room, SolutionValidator};
 use ff_search::corridor::Corridor;
+use ff_search::layer_search::{self, LayerOptions, Outcome};
 use ff_search::level_reduction::LevelReduction;
 use ff_search::memory_guard::MemoryGuard;
-use ff_search::solver::{PartialOrderMode, SolveOptions, Solver};
+use ff_search::solver::{PartialOrderMode, ProgressFn, SolveOptions, Solver};
+use ff_search::tutorial::{self, Tutorial};
 
 use crate::cli::{
     CommandResult, has_flag, pad_left, pad_right, parse_int, parse_long, read_all_text, read_saved_moves, take_option,
@@ -37,6 +43,20 @@ use crate::{errln, outln};
 /// Levels whose Lua scripting takes over play (docs/031, docs/035): skipped by batch runs.
 fn is_scripted(level: &str) -> bool {
     matches!(level, "briefcase" | "windoze")
+}
+
+/// What to say when a level with a tutorial is given to a search that ignores it.
+pub(crate) fn needs_layers(level: &str) -> String {
+    format!("{level}: a tutorial plays a part of this level, and only 'solve {level} --layers' knows it")
+}
+
+/// Whether the moves solve the level in the game.
+fn is_solution(level: &Arc<Level>, tutorial: Option<Tutorial>, moves: &str) -> ff_physics::Result<bool> {
+    let mut room = Room::new(Arc::clone(level))?;
+    Ok(match tutorial {
+        Some(t) => t.allows(&mut room, moves),
+        None => SolutionValidator::validate(&mut room, moves).solved,
+    })
 }
 
 /// C# `Environment.ProcessorCount`.
@@ -66,6 +86,52 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
         return Ok(2);
     }
 
+    let layers = has_flag(args, "--layers");
+    if layers {
+        let others = ["--all", "--levels-list", "--corridor", "--weight", "--work", "--partial-order"];
+        if let Some(other) = others.into_iter().find(|f| has_flag(args, f)) {
+            errln!("--layers does not go with {other}");
+            return Ok(2);
+        }
+    } else if let Some(option) =
+        ["--bound", "--table", "--table-layouts", "--forget"].into_iter().find(|f| has_flag(args, f))
+    {
+        errln!("{option} needs --layers");
+        return Ok(2);
+    }
+
+    let main_table = match take_option(args, "--table") {
+        None if !has_flag(args, "--table") => None,
+        text => match parse_double(text) {
+            Some(gb) if gb > 0.0 => Some((gb * 1024.0 * 1024.0 * 1024.0) as u64),
+            _ => {
+                errln!("--table needs a number of GB (got '{}')", text.unwrap_or(""));
+                return Ok(2);
+            }
+        },
+    };
+
+    let main_layouts = match take_option(args, "--table-layouts") {
+        None if !has_flag(args, "--table-layouts") => LayerOptions::default().main_layouts,
+        _ if main_table.is_none() => {
+            errln!("--table-layouts needs --table");
+            return Ok(2);
+        }
+        text => match text.and_then(|t| t.parse::<u64>().ok()) {
+            Some(layouts) if layouts > 0 => layouts,
+            _ => {
+                errln!("--table-layouts needs a number (got '{}')", text.unwrap_or(""));
+                return Ok(2);
+            }
+        },
+    };
+
+    let forget = has_flag(args, "--forget");
+    if forget && main_table.is_none() {
+        errln!("--forget needs --table");
+        return Ok(2);
+    }
+
     if all || list.is_some() {
         return solve_batch(corpus, args, list);
     }
@@ -76,6 +142,12 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
     }
 
     let name = &args[1];
+    let tutorial = Tutorial::of(name);
+    if tutorial.is_some() && !layers {
+        errln!("{}", needs_layers(name));
+        return Ok(2);
+    }
+
     let weight = parse_double(take_option(args, "--weight")).unwrap_or(1.0);
     let Some((memory, max_nodes)) = parse_memory_limit(args) else {
         return Ok(2);
@@ -84,7 +156,7 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
     let seconds = take_option(args, "--seconds").and_then(parse_int).unwrap_or(0);
     let out_path = take_option(args, "--out");
     let quiet = has_flag(args, "--quiet");
-    // results.csv holds plain A* over the real level (solver/docs/042): a
+    // results.csv holds searches of the real level (solver/docs/042, 050): a
     // corridor run is never recorded.
     let record = !has_flag(args, "--no-record") && !corridor_mode;
 
@@ -133,6 +205,35 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
         corridor = Some((built, source));
     }
 
+    // --layers: the known solution, if it replays, and the length to look for.
+    let mut bound = 0;
+    if layers {
+        if let Some(moves) = &known
+            && !is_solution(&level, tutorial, moves)?
+        {
+            known = None;
+        }
+
+        let shorter = known.as_ref().map(|m| m.chars().count() as i32 - 1);
+        let best = corpus.hall_of_fame().get(name).map(|b| b.0);
+        bound = match take_option(args, "--bound") {
+            Some(text) => match parse_int(text) {
+                Some(b) if b >= 0 => b,
+                _ => {
+                    errln!("--bound needs a number of moves (got '{text}')");
+                    return Ok(2);
+                }
+            },
+            None => match [shorter, best].into_iter().flatten().min() {
+                Some(b) => b,
+                None => {
+                    errln!("--layers needs --bound N for '{name}': no solution of it is known");
+                    return Ok(2);
+                }
+            },
+        };
+    }
+
     let reduction = LevelReduction::verified(&level, known.as_deref())?;
     let partial_order = match take_option(args, "--partial-order") {
         Some("pairwise") => PartialOrderMode::Pairwise,
@@ -164,9 +265,22 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
     } else {
         report_original_solution(corpus, raw.source_level.as_deref(), &level);
     }
+    if let Some(t) = tutorial {
+        let ((x, y), (big_x, big_y)) = (t.small, t.big);
+        outln!(
+            "tutorial   takes over with the fish at ({x},{y}) and ({big_x},{big_y}), for {} moves: {}",
+            t.moves.len(),
+            t.moves
+        );
+    }
     outln!("reduction  {reduction}");
     outln!(
-        "search     per-symbol A*, weight {weight}, {}{}{}{}{}{}",
+        "search     {}, {}{}{}{}{}{}",
+        if layers {
+            format!("layer by layer, at most {bound} moves")
+        } else {
+            format!("per-symbol A*, weight {weight}")
+        },
         limit_text(max_nodes, memory.as_deref()),
         if seconds > 0 { format!(", {seconds}s limit") } else { String::new() },
         if partial_order != PartialOrderMode::Off {
@@ -192,52 +306,58 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
     let threads = take_option(args, "--threads").and_then(parse_int).map_or_else(processor_count, |t| t.max(1));
     outln!();
 
-    let options = SolveOptions {
-        weight,
-        max_nodes,
-        memory,
-        time_limit: if seconds > 0 { Some(Duration::from_secs(seconds as u64)) } else { None },
-        progress: if quiet { None } else { Some(Arc::new(|line: &str| outln!("{line}"))) },
-        progress_seconds: parse_double(take_option(args, "--progress")).unwrap_or(1.0),
-        partial_order,
-        work_penalty,
-        detect_stuck,
-        stuck_distances,
-        merge_identical_items: merge_identical,
-        skip_reversals,
-        threads,
-        ..SolveOptions::default()
+    let time_limit = if seconds > 0 { Some(Duration::from_secs(seconds as u64)) } else { None };
+    let progress: Option<ProgressFn> = if quiet { None } else { Some(Arc::new(|line: &str| outln!("{line}"))) };
+    let progress_seconds = parse_double(take_option(args, "--progress")).unwrap_or(1.0);
+
+    let found = if layers {
+        let options = LayerOptions {
+            bound,
+            threads: threads as usize,
+            memory,
+            max_nodes,
+            time_limit,
+            progress,
+            progress_seconds,
+            detect_stuck,
+            stuck_distances,
+            merge_identical_items: merge_identical,
+            skip_reversals,
+            main_table,
+            main_layouts,
+            forget,
+            ..LayerOptions::default()
+        };
+        run_layers(corpus, name, &level, &reduction, &options, known.as_deref(), record)?
+    } else {
+        let options = SolveOptions {
+            weight,
+            max_nodes,
+            memory,
+            time_limit,
+            progress,
+            progress_seconds,
+            partial_order,
+            work_penalty,
+            detect_stuck,
+            stuck_distances,
+            merge_identical_items: merge_identical,
+            skip_reversals,
+            threads,
+            ..SolveOptions::default()
+        };
+        run_astar(corpus, name, &level, reduction, &options, record)?
     };
-
-    let mut solver = Solver::new(&level, Some(reduction))?;
-    let result = solver.solve(&options);
-
-    outln!(
-        "{}: expanded {}, stored {}, f={}, {} s",
-        result.status,
-        n0(result.expanded),
-        n0(result.states_stored as i64),
-        result.deepest_f,
-        fixed(result.elapsed.as_secs_f64(), 1)
-    );
-    if !result.solved() {
-        // What results.xlsx extrapolates its estimates from (solver/docs/042).
-        let growth = solver.growth();
-        if growth > 0.0 {
-            outln!("growth     x{} expansions per +1 of f near the end of the run", fixed(growth, 4));
-        } else {
-            outln!("growth     unknown (the run was too short to measure it)");
-        }
-    }
-
-    // results.csv records plain A* only (solver/docs/042), which is all this port runs.
-    if record {
-        ResultsFile::record(corpus, name, LevelResult::from_solve(&result, &solver))?;
-    }
-
-    let Some(moves) = result.moves.as_deref() else {
+    let Some(moves) = found.moves.as_deref() else {
         return Ok(1);
     };
+
+    if let Some(t) = tutorial
+        && !t.allows(&mut Room::new(Arc::clone(&level))?, moves)
+    {
+        errln!("BUG: the solver's answer ignores the level's tutorial");
+        return Ok(3);
+    }
 
     // Never report a solution on the search's word - replay it.
     let check = SolutionValidator::validate(&mut Room::new(Arc::clone(&level))?, moves);
@@ -272,17 +392,18 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
         && corpus.has_level(origin)
     {
         let original = Arc::new(corpus.load_level(origin)?);
-        let on_original = SolutionValidator::validate(&mut Room::new(original)?, moves);
-        if on_original.solved {
+        let on_original = SolutionValidator::validate(&mut Room::new(Arc::clone(&original))?, moves);
+        let solves_original = is_solution(&original, Tutorial::of(origin), moves)?;
+        if solves_original {
             outln!("source     also solves '{origin}' - the simplification did not change the answer");
         } else {
             outln!(
                 "source     DOES NOT solve '{origin}' ({}) - this answer is only valid for the simplified room",
-                on_original.error.as_deref().unwrap_or("played out unsolved")
+                on_original.error.as_deref().unwrap_or("played out unsolved, or against its tutorial")
             );
         }
 
-        if on_original.solved && record {
+        if solves_original && record {
             // A solution that replays on the real level IS a solution to the
             // real level, so it belongs on that row. Optimality does not carry
             // across (a different state space), hence proven false and no bound.
@@ -292,10 +413,10 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
                 LevelResult {
                     moves: moves.encode_utf16().count() as i32,
                     proven: false,
-                    method: "astar".to_string(),
+                    method: found.method.to_string(),
                     source: name.clone(),
                     status: "solved".to_string(),
-                    seconds: cs_round(result.elapsed.as_secs_f64(), 1),
+                    seconds: cs_round(found.elapsed.as_secs_f64(), 1),
                     recorded: today_utc(),
                     ..LevelResult::default()
                 },
@@ -326,7 +447,7 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
         format!("  ({} longer than the bundled {reference})", length - reference)
     };
 
-    let optimality = match (&corridor, result.optimal) {
+    let optimality = match (&corridor, found.optimal) {
         (Some((c, _)), true) => {
             format!(", shortest within the corridor (margin {}) - no proof for the level", c.margin)
         }
@@ -343,6 +464,97 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
     }
 
     Ok(0)
+}
+
+/// What a search came to: the moves to report, if any.
+struct Found {
+    moves: Option<String>,
+    optimal: bool,
+    elapsed: Duration,
+    method: &'static str,
+}
+
+fn run_astar(
+    corpus: &Corpus,
+    name: &str,
+    level: &Arc<Level>,
+    reduction: LevelReduction,
+    options: &SolveOptions,
+    record: bool,
+) -> Result<Found, Box<dyn std::error::Error>> {
+    let mut solver = Solver::new(level, Some(reduction))?;
+    let result = solver.solve(options);
+
+    outln!(
+        "{}: expanded {}, stored {}, f={}, {} s",
+        result.status,
+        n0(result.expanded),
+        n0(result.states_stored as i64),
+        result.deepest_f,
+        fixed(result.elapsed.as_secs_f64(), 1)
+    );
+    if !result.solved() {
+        // What results.xlsx extrapolates its estimates from (solver/docs/042).
+        let growth = solver.growth();
+        if growth > 0.0 {
+            outln!("growth     x{} expansions per +1 of f near the end of the run", fixed(growth, 4));
+        } else {
+            outln!("growth     unknown (the run was too short to measure it)");
+        }
+    }
+
+    if record {
+        ResultsFile::record(corpus, name, LevelResult::from_solve(&result, &solver))?;
+    }
+
+    Ok(Found { moves: result.moves, optimal: result.optimal, elapsed: result.elapsed, method: "astar" })
+}
+
+/// `--layers`. If there is no solution within the bound and `known` is one move
+/// longer, the known solution is the answer, and proven.
+fn run_layers(
+    corpus: &Corpus,
+    name: &str,
+    level: &Arc<Level>,
+    reduction: &LevelReduction,
+    options: &LayerOptions,
+    known: Option<&str>,
+    record: bool,
+) -> Result<Found, Box<dyn std::error::Error>> {
+    let result = match Tutorial::of(name) {
+        Some(t) => tutorial::solve(level, reduction, &t, options)?,
+        None => layer_search::solve(level, reduction, options)?,
+    };
+    outln!(
+        "{}: expanded {}, stored {}, {} item layouts, {} ({} B/state), {} s",
+        result.status,
+        n0(result.expanded as i64),
+        n0(result.stored as i64),
+        n0(result.layouts as i64),
+        MemoryGuard::gb(result.bytes as i64),
+        fixed(result.bytes as f64 / result.stored as f64, 1),
+        fixed(result.elapsed.as_secs_f64(), 1)
+    );
+    let moves = match result.outcome {
+        Outcome::Solved => result.moves.clone(),
+        Outcome::Exhausted => known.filter(|m| m.chars().count() as i32 == result.least_moves).map(str::to_string),
+        Outcome::Stopped => None,
+    };
+    if moves.is_none() {
+        outln!("bound      every solution has at least {} moves", result.least_moves);
+    } else if result.moves.is_none() {
+        outln!(
+            "known      so the known solution below is a shortest one (--bound {} finds our own)",
+            result.least_moves
+        );
+    }
+
+    // A stopped search knows little: its bound is only the layers it finished.
+    if record && result.outcome != Outcome::Stopped {
+        ResultsFile::record(corpus, name, LevelResult::from_layers(&result, moves.as_deref()))?;
+    }
+
+    Ok(Found { optimal: moves.is_some(), moves, elapsed: result.elapsed, method: "layers" })
 }
 
 /// For a hand-simplified level, replays the original level's own solution on
@@ -394,6 +606,11 @@ fn solve_batch(corpus: &Corpus, args: &[String], list: Option<&str>) -> CommandR
         Some(list) => list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
         None => corpus.levels_with_solutions()?.into_iter().filter(|l| !is_scripted(l)).collect(),
     };
+
+    if let Some(level) = levels.iter().find(|l| Tutorial::of(l).is_some()) {
+        errln!("{}", needs_layers(level));
+        return Ok(2);
+    }
 
     if let Some(dir) = out_dir {
         std::fs::create_dir_all(dir)?;

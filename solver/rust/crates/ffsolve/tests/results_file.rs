@@ -232,6 +232,38 @@ fn main() {
         assert_eq!(runs["level"].bound, 59);
     }));
 
+    // A layer search with a low bound (solver/docs/050) raises the bound of an
+    // unsolved level, and the estimate goes on from there with A*'s growth.
+    trials.push(case(format!("{CLASS}::AHigherBoundFromALayerSearchKeepsTheGrowth"), || {
+        let astar = LevelResult { method: "astar".into(), bound: 57, stored: 900, growth: 1.04, ..Default::default() };
+        let mut runs = one("level", astar);
+        let layers = LevelResult { method: "layers".into(), bound: 63, stored: 1200, ..Default::default() };
+        ResultsFile::merge(&mut runs, "level", layers);
+        let row = &runs["level"];
+        assert_eq!((row.method.as_str(), row.bound, row.stored, row.growth), ("layers", 63, 1200, 1.04));
+    }));
+
+    // A proof that the known solution is shortest, then a solution found at that length.
+    trials.push(case(format!("{CLASS}::OurOwnSolutionReplacesAProofAboutTheKnownOne"), || {
+        let run = |status: &str, seconds| LevelResult {
+            moves: 83,
+            proven: true,
+            method: "layers".into(),
+            bound: 83,
+            seconds,
+            status: status.into(),
+            bytes_per_state: 3.4,
+            ..Default::default()
+        };
+        let mut runs = one("level", run("known solution proven shortest", 10.0));
+        ResultsFile::merge(&mut runs, "level", run("solved", 20.0));
+        assert_eq!((runs["level"].status.as_str(), runs["level"].seconds), ("solved", 20.0));
+
+        // Not the other way round.
+        ResultsFile::merge(&mut runs, "level", run("known solution proven shortest", 10.0));
+        assert_eq!((runs["level"].status.as_str(), runs["level"].seconds), ("solved", 20.0));
+    }));
+
     // The branch and play-order columns come from the game's own Lua; this
     // checks the parse against the real corpus rather than a fixture.
     trials.push(case(format!("{CLASS}::EveryLevelOnTheWorldMapHasABranch"), || {

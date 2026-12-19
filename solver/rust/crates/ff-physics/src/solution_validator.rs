@@ -26,7 +26,7 @@ impl SolutionResult {
 /// saved solution.
 ///
 /// This is the port's correctness harness: legacy/solution/*.lua holds a
-/// recorded solution for 81 levels, and every one of them must drive this
+/// recorded solution for 82 levels, and every one of them must drive this
 /// engine to [`Room::is_solved`]. Between them they exercise pushing, chained
 /// falls, crush deaths, escapes, goal_out items and multi-cell shapes, so a
 /// green run is strong evidence the port matches the game. See solver/docs/001.

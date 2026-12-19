@@ -53,8 +53,8 @@ fn main() {
     trials.push(case(format!("{CLASS}::Corpus_CoversEveryLevelThatHasASolution"), || {
         let count = ff_testkit::corpus().levels_with_solutions().unwrap().len();
         assert_eq!(
-            81, count,
-            "expected 81 levels with both geometry and a solution, found {count}. If level content changed, \
+            82, count,
+            "expected 82 levels with both geometry and a solution, found {count}. If level content changed, \
              re-run scripts\\export-levels.ps1 and update this number."
         );
     }));

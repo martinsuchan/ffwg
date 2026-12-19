@@ -229,6 +229,16 @@ impl MemoryGuard {
         self.check(&st.last, extra_bytes).is_none()
     }
 
+    /// Bytes that can be allocated before a limit is reached (fresh reading).
+    fn room(&self) -> i64 {
+        let mut st = self.lock();
+        st.last = (self.sampler)();
+        st.last_at = (self.clock)();
+        let s = st.last;
+        let budget = if self.budget == i64::MAX { i64::MAX } else { self.budget - s.private_bytes };
+        budget.min(s.available_physical - self.floor).min(s.available_commit - self.floor).max(0)
+    }
+
     /// Which limit a reading breaks with `extra` more bytes allocated, or `None`.
     fn check(&self, s: &MemorySample, extra: i64) -> Option<&'static str> {
         if self.budget != i64::MAX && s.private_bytes + extra > self.budget {
@@ -290,6 +300,12 @@ impl Lease {
     /// Whether `extra_bytes` more can be allocated without breaking a limit (fresh reading).
     pub fn can_grow(&self, extra_bytes: i64) -> bool {
         self.guard.can_grow(extra_bytes)
+    }
+
+    /// Bytes that can be allocated before a limit is reached (fresh reading): what
+    /// the layer search sizes its tables by (solver/docs/050).
+    pub fn room(&self) -> i64 {
+        self.guard.room()
     }
 
     /// `can_grow` as a store growth gate (C# `store.GrowthGate = lease.CanGrow`).

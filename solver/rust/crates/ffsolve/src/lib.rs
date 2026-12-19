@@ -152,6 +152,23 @@ SOLVE
                            off (docs/044). Not recorded; the answer is
                            replayed on the level; no proof for the level
             [--margin N] (1)  [--corridor-from FILE.lua]  [--corridor-json PATH]
+  ffsolve-rs solve <level> --layers layer by layer instead of A*: is there a
+                           solution of at most --bound moves? In 1/4 to
+                           1/8 of A*'s memory per state (docs/050)
+            [--bound N]    (one move less than the known solution, so
+                           that "no" proves that one shortest). Lower
+                           is cheaper and still proves a lower bound
+            [--table GB]   make the main table this large at once (it
+                           grows by itself otherwise, and then needs room
+                           for the old one beside it). About 2.2 GB per
+                           G states; leave some 4 GB for the rest
+            [--table-layouts N]  item layouts to make it for (2621440).
+                           States of later ones take twice the memory
+            [--forget]     with --table: once full, it drops its oldest
+                           states. The answer stays right, some states
+                           are searched twice (docs/053)
+            (and --seconds, --memory, --nodes, --threads, --no-*, --out,
+            --progress, --quiet, --no-record as above)
   ffsolve-rs solve --all           every level with a reference solution
   ffsolve-rs solve --levels-list a,b,c just these
             [--parallel N] (default min(cores,4) - memory binds first)

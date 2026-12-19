@@ -342,8 +342,16 @@ key;60;4;full;522;522;117;115;0;2;0;;;600;3;538217148;1663.6;;2026-11-22
 keys;16;1;manhattan;281;281;280;280;0;;0;;5000000;;;307956;1.7;old optimiser: node-limit hits not logged (counted as ruled out), tail windows included;2026-11-20
 keys;20;1;manhattan;281;281;280;280;0;;0;;5000000;;;1918030;10.4;old optimiser: node-limit hits not logged (counted as ruled out), tail windows included;2026-11-20
 keys;24;1;manhattan;281;281;280;280;0;;0;;5000000;;;10554912;42.9;old optimiser: node-limit hits not logged (counted as ruled out), tail windows included;2026-11-20
+keys;24;4;full;281;281;66;66;0;0;0;21;;1200;5;1725392;1.4;;2026-12-14
 keys;28;1;manhattan;281;281;280;280;0;;0;;5000000;;;49388680;220.3;old optimiser: node-limit hits not logged (counted as ruled out), tail windows included;2026-11-20
+keys;28;4;full;281;281;65;65;0;0;0;25;;1200;5;7932961;5.8;;2026-12-14
 keys;32;1;manhattan;281;281;280;140;0;;140;;5000000;;;151361998;600.1;old optimiser: node-limit hits not logged (counted as ruled out), run time limit, tail windows included;2026-11-20
+keys;32;4;full;281;281;64;64;0;0;0;29;;1200;5;33257036;24.0;;2026-12-14
+keys;36;4;full;281;281;63;63;0;0;0;33;;1200;5;102011605;78.7;;2026-12-14
+keys;40;4;full;281;281;62;62;0;0;0;37;;1200;5;259335285;197.1;;2026-12-14
+keys;44;4;full;281;281;61;61;0;0;0;41;;1200;5;571114765;1166.6;;2026-12-14
+keys;48;4;full;281;281;60;60;0;0;0;45;;1200;5;1147366428;15740.3;;2026-12-15
+keys;52;4;full;281;281;59;59;0;0;0;49;;1200;5;2138569734;4605.8;;2026-12-15
 kitchen;16;4;full;564;564;138;138;0;0;0;13;;600;1.9;69223;0.5;;2026-12-03
 kitchen;20;4;full;564;564;137;137;0;0;0;17;;600;1.9;360287;0.3;;2026-12-03
 kitchen;24;4;full;564;564;136;136;0;0;0;21;;600;1.9;1359439;1.1;;2026-12-03

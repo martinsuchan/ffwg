@@ -119,13 +119,13 @@ fn main() {
         assert_eq!(&*level.mutable_models, &[1, 2, 3, 4]);
     }));
 
-    // Every recorded solution: legacy/solution/*.lua (81) and old/ (14).
+    // Every recorded solution: legacy/solution/*.lua (82) and old/ (15).
     let solutions = lua_names(corpus.solutions_dir());
     trials.push(case("Solutions::count", move || {
-        assert_eq!(solutions.len(), 81);
+        assert_eq!(solutions.len(), 82);
         let old = lua_names(&ff_testkit::corpus().solutions_dir().join(Corpus::ORIGINAL_SOLUTIONS_FOLDER));
-        assert_eq!(old.len(), 14);
-        assert_eq!(ff_testkit::corpus().levels_with_solutions().unwrap().len(), 81);
+        assert_eq!(old.len(), 15);
+        assert_eq!(ff_testkit::corpus().levels_with_solutions().unwrap().len(), 82);
     }));
 
     for name in lua_names(corpus.solutions_dir()) {

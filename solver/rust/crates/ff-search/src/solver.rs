@@ -332,25 +332,7 @@ impl Solver {
         let compact = vec![0u8; codec.compact_size()];
         let wide = vec![0u8; reduction.state_key_size()];
 
-        let mut symbols = vec!['\0'; room.move_symbol_count()];
-        let count = room.get_move_symbols(&mut symbols);
-        symbols.truncate(count);
-
-        // Reversal and the move byte rely on this layout: four symbols per fish,
-        // up/down/left/right, and fewer than 64 in all.
-        for (u, unit) in level.units.iter().enumerate() {
-            if count > MOVE_SYMBOL as usize + 1
-                || symbols[4 * u] != unit.up
-                || symbols[4 * u + 1] != unit.down
-                || symbols[4 * u + 2] != unit.left
-                || symbols[4 * u + 3] != unit.right
-            {
-                return Err(ff_physics::Error::InvalidOperation(format!(
-                    "{}: unexpected move symbol layout",
-                    level.name
-                )));
-            }
-        }
+        let symbols = move_symbols(level, &room)?;
 
         let heuristic = ExitHeuristic::new(level, &reduction);
 
@@ -1246,12 +1228,32 @@ impl Solver {
 
 /// See [`Solver::reversal`].
 #[inline]
-fn reversal_of(mv: u8) -> i32 {
+pub(crate) fn reversal_of(mv: u8) -> i32 {
     if (mv & (MADE_BY_TURN | MADE_BY_FISH_STEP)) != 0 { ((mv & MOVE_SYMBOL) ^ 1) as i32 } else { -1 }
 }
 
+/// The level's move symbols. Reversal and the move byte rely on this layout: four
+/// per fish, up/down/left/right, and fewer than 64 in all.
+pub(crate) fn move_symbols(level: &Level, room: &Room) -> ff_physics::Result<Vec<char>> {
+    let mut symbols = vec!['\0'; room.move_symbol_count()];
+    let count = room.get_move_symbols(&mut symbols);
+    symbols.truncate(count);
+    for (u, unit) in level.units.iter().enumerate() {
+        if count > MOVE_SYMBOL as usize + 1
+            || symbols[4 * u] != unit.up
+            || symbols[4 * u + 1] != unit.down
+            || symbols[4 * u + 2] != unit.left
+            || symbols[4 * u + 3] != unit.right
+        {
+            return Err(ff_physics::Error::InvalidOperation(format!("{}: unexpected move symbol layout", level.name)));
+        }
+    }
+
+    Ok(symbols)
+}
+
 #[inline]
-fn move_code(symbol: usize, room: &Room) -> u8 {
+pub(crate) fn move_code(symbol: usize, room: &Room) -> u8 {
     symbol as u8
         | if !room.last_move_was_fast() {
             0
@@ -1263,7 +1265,7 @@ fn move_code(symbol: usize, room: &Room) -> u8 {
 }
 
 /// `N0` for progress lines: thousands separated by commas.
-fn group(value: i64) -> String {
+pub(crate) fn group(value: i64) -> String {
     let digits = value.unsigned_abs().to_string();
     let mut out = String::new();
     if value < 0 {

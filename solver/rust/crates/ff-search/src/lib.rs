@@ -4,12 +4,14 @@
 
 pub mod corridor;
 pub mod exit_heuristic;
+pub mod layer_search;
 pub mod level_reduction;
 pub mod relaxed_distance;
 pub mod solver;
 pub mod solver_key;
 pub mod stuck_analysis;
 pub mod stuck_detector;
+pub mod tutorial;
 pub mod work_heuristic;
 
 pub mod solution_diff;

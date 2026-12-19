@@ -66,3 +66,7 @@ harness = false
 [[test]]
 name = "corridor_cli"
 harness = false
+
+[[test]]
+name = "layers_cli"
+harness = false

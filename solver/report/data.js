@@ -1,19 +1,20 @@
-// Generated from solver/docs/results.csv (A* only; check run of 2026-12-09, music/steel/ufo/hanoi rerun in Rust 2026-12-10,
+// Generated from solver/docs/results.csv (check run of 2026-12-09, music/steel/ufo/hanoi rerun in Rust 2026-12-10,
 // music/steel/ufo/computer/cellar/bathroom/hanoi/corals/elevator1/labyrinth/cave/reactor/broom and all solved levels again
-// after the memory pass 2026-12-12; see solver/docs/041-043, 047).
+// after the memory pass 2026-12-12; ufo/computer/labyrinth/hanoi/cellar/elevator1/elk/corals/bathroom/cabin2/broom/briefcase/reef layer by layer 2026-12-18/19; see solver/docs/041-043, 047, 050-053).
 // n level, b branch, k shortest known solution, lb proven lower bound, p proven optimal, hof original
 // hall-of-fame record, w/h room, i items, st stored states and gb their memory (GiB) when the run ended,
 // sec run time. Unsolved only: g growth per +1 of bound, em/et estimated memory (GiB) and time (min) to
 // reach k = stored*bytes*g^(k-lb), seconds*g^(k-lb) (time is a lower bound).
 window.LEVELS = [
   {"n":"start","b":"Fish House","k":54,"lb":54,"p":true,"hof":54,"w":29,"h":27,"i":5,"st":285873,"gb":0.01,"sec":0.0},
-  {"n":"cellar","b":"Fish House","k":375,"lb":325,"p":false,"hof":375,"w":40,"h":35,"i":14,"st":1013629709,"gb":21.05,"sec":486.7,"g":1.0907,"em":1620.0,"et":623.0},
+  {"n":"briefcase","b":"Fish House","k":225,"lb":225,"p":true,"hof":225,"w":48,"h":37,"i":8,"st":307135,"gb":0.03,"sec":0.5},
+  {"n":"cellar","b":"Fish House","k":375,"lb":375,"p":true,"hof":375,"w":40,"h":35,"i":14,"st":4177722965,"gb":14.0,"sec":774.4},
   {"n":"library","b":"Fish House","k":111,"lb":111,"p":true,"hof":111,"w":21,"h":37,"i":18,"st":5069409,"gb":0.12,"sec":1.4},
   {"n":"stairs","b":"Fish House","k":163,"lb":163,"p":true,"hof":163,"w":40,"h":30,"i":6,"st":19534369,"gb":0.44,"sec":5.0},
-  {"n":"broom","b":"Fish House","k":193,"lb":144,"p":false,"hof":193,"w":36,"h":33,"i":11,"st":975192718,"gb":20.62,"sec":451.9,"g":1.103,"em":2510.0,"et":919.0},
-  {"n":"reef","b":"Fish House","k":169,"lb":104,"p":false,"hof":169,"w":52,"h":15,"i":6,"st":579294421,"gb":16.29,"sec":705.7,"g":1.1101,"em":14500.0,"et":10400.0},
+  {"n":"broom","b":"Fish House","k":193,"lb":193,"p":true,"hof":193,"w":36,"h":33,"i":11,"st":9428228381,"gb":13.3,"sec":1550.4},
+  {"n":"reef","b":"Fish House","k":169,"lb":152,"p":false,"hof":169,"w":52,"h":15,"i":6,"st":4827320164,"gb":9.2,"sec":1076.2,"g":1.0745,"em":31.2,"et":60.8},
   {"n":"wc","b":"Fish House","k":100,"lb":100,"p":true,"hof":100,"w":23,"h":22,"i":4,"st":75698,"gb":0.0,"sec":0.0},
-  {"n":"hanoi","b":"Branch of the New Generation","k":402,"lb":305,"p":false,"hof":402,"w":57,"h":21,"i":17,"st":952643193,"gb":20.41,"sec":437.2,"g":1.0286,"em":315.0,"et":112.0},
+  {"n":"hanoi","b":"Branch of the New Generation","k":402,"lb":402,"p":true,"hof":402,"w":57,"h":21,"i":17,"st":7235842004,"gb":17.9,"sec":1578.0},
   {"n":"rush","b":"Branch of the New Generation","k":852,"lb":197,"p":false,"hof":852,"w":37,"h":37,"i":15,"st":312507657,"gb":13.71,"sec":337.0,"g":1.046,"em":85200000000000.0,"et":34900000000000.0},
   {"n":"fdto","b":"Branch of the New Generation","k":243,"lb":117,"p":false,"hof":243,"w":33,"h":23,"i":21,"st":350774264,"gb":17.51,"sec":431.2,"g":1.4528,"em":4.8e+21,"et":1.97e+21},
   {"n":"rotate","b":"Branch of the New Generation","k":213,"lb":213,"p":true,"hof":213,"w":28,"h":14,"i":15,"st":377038553,"gb":8.11,"sec":130.0},
@@ -24,7 +25,7 @@ window.LEVELS = [
   {"n":"linux","b":"Branch of the New Generation","k":596,"lb":152,"p":false,"hof":596,"w":29,"h":32,"i":13,"st":472482443,"gb":16.63,"sec":552.4,"g":1.0644,"em":18000000000000.0,"et":9970000000000.0},
   {"n":"submarine","b":"Ship Wrecks","k":83,"lb":83,"p":true,"hof":83,"w":37,"h":15,"i":6,"st":108297,"gb":0.0,"sec":0.0},
   {"n":"party1","b":"Ship Wrecks","k":236,"lb":142,"p":false,"hof":236,"w":52,"h":33,"i":16,"st":402388685,"gb":18.14,"sec":421.8,"g":1.2765,"em":168000000000.0,"et":65000000000.0},
-  {"n":"elk","b":"Ship Wrecks","k":257,"lb":172,"p":false,"hof":257,"w":45,"h":32,"i":7,"st":496810755,"gb":15.04,"sec":561.2,"g":1.0425,"em":517.0,"et":322.0},
+  {"n":"elk","b":"Ship Wrecks","k":257,"lb":257,"p":true,"hof":257,"w":45,"h":32,"i":7,"st":1746000180,"gb":8.4,"sec":263.4},
   {"n":"wreck","b":"Ship Wrecks","k":91,"lb":91,"p":true,"hof":91,"w":28,"h":20,"i":7,"st":799069,"gb":0.02,"sec":0.2},
   {"n":"viking1","b":"Ship Wrecks","k":119,"lb":119,"p":true,"hof":119,"w":36,"h":29,"i":11,"st":362222616,"gb":7.89,"sec":151.3},
   {"n":"airplane","b":"Ship Wrecks","k":235,"lb":102,"p":false,"hof":235,"w":45,"h":27,"i":9,"st":496004950,"gb":16.08,"sec":636.3,"g":1.0972,"em":3670000.0,"et":2420000.0},
@@ -37,12 +38,12 @@ window.LEVELS = [
   {"n":"snowman","b":"Silver's Ship","k":66,"lb":66,"p":true,"hof":66,"w":29,"h":22,"i":4,"st":28783284,"gb":0.62,"sec":6.5},
   {"n":"cannons","b":"Silver's Ship","k":39,"lb":39,"p":true,"hof":39,"w":30,"h":27,"i":16,"st":248686,"gb":0.01,"sec":0.1},
   {"n":"kitchen","b":"Silver's Ship","k":564,"lb":184,"p":false,"hof":564,"w":51,"h":34,"i":19,"st":347095928,"gb":17.42,"sec":410.4,"g":1.0935,"em":9820000000000000.0,"et":3860000000000000.0},
-  {"n":"cabin2","b":"Silver's Ship","k":383,"lb":220,"p":false,"hof":383,"w":28,"h":24,"i":8,"st":546539873,"gb":16.39,"sec":630.0,"g":1.0567,"em":131000.0,"et":84200.0},
+  {"n":"cabin2","b":"Silver's Ship","k":383,"lb":308,"p":false,"hof":383,"w":28,"h":24,"i":8,"st":4087690603,"gb":13.6,"sec":1517.1,"g":1.0646,"em":1488.1,"et":2766.6},
   {"n":"captain","b":"Silver's Ship","k":417,"lb":180,"p":false,"hof":417,"w":41,"h":29,"i":22,"st":326689365,"gb":16.83,"sec":587.5,"g":1.1263,"em":29400000000000.0,"et":17100000000000.0},
   {"n":"map","b":"Silver's Ship","k":1541,"lb":55,"p":false,"hof":1541,"w":48,"h":33,"i":23,"st":278488125,"gb":13.9,"sec":385.0,"g":1.2436,"em":6.9e+141,"et":3.18e+141},
-  {"n":"elevator1","b":"City In the Deep","k":200,"lb":167,"p":false,"hof":200,"w":34,"h":36,"i":7,"st":940836184,"gb":20.85,"sec":458.4,"g":1.0772,"em":243.0,"et":88.9},
+  {"n":"elevator1","b":"City In the Deep","k":200,"lb":200,"p":true,"hof":200,"w":34,"h":36,"i":7,"st":1813367111,"gb":8.7,"sec":386.3},
   {"n":"city","b":"City In the Deep","k":481,"lb":111,"p":false,"hof":481,"w":50,"h":23,"i":15,"st":404947558,"gb":16.93,"sec":549.5,"g":1.1797,"em":6.08e+27,"et":3.29e+27},
-  {"n":"ufo","b":"City In the Deep","k":283,"lb":280,"p":false,"hof":283,"w":48,"h":30,"i":16,"st":1018595060,"gb":20.87,"sec":459.5,"g":1.0281,"em":22.7,"et":8.32},
+  {"n":"ufo","b":"City In the Deep","k":283,"lb":283,"p":true,"hof":283,"w":48,"h":30,"i":16,"st":1122070892,"gb":3.34,"sec":280.3},
   {"n":"columns","b":"City In the Deep","k":283,"lb":114,"p":false,"hof":283,"w":40,"h":30,"i":51,"st":497585502,"gb":15.76,"sec":670.9,"g":1.1255,"em":7500000000.0,"et":5320000000.0},
   {"n":"pavement","b":"City In the Deep","k":500,"lb":159,"p":false,"hof":500,"w":47,"h":36,"i":21,"st":333769740,"gb":17.56,"sec":402.4,"g":1.2328,"em":1.73e+32,"et":6.62e+31},
   {"n":"pyramid","b":"City In the Deep","k":246,"lb":115,"p":false,"hof":246,"w":43,"h":28,"i":16,"st":385776163,"gb":16.42,"sec":550.1,"g":1.2054,"em":697000000000.0,"et":389000000000.0},
@@ -58,8 +59,8 @@ window.LEVELS = [
   {"n":"experiments","b":"UFO","k":702,"lb":87,"p":false,"hof":706,"w":48,"h":35,"i":76,"st":109337826,"gb":13.66,"sec":176.2,"g":1.2737,"em":5.64e+65,"et":1.21e+65},
   {"n":"propulsion","b":"UFO","k":1940,"lb":76,"p":false,"hof":1964,"w":41,"h":38,"i":20,"st":295552771,"gb":13.27,"sec":381.4,"g":1.1938,"em":3.34e+144,"et":1.6e+144},
   {"n":"electromagnet","b":"UFO Exit","k":458,"lb":66,"p":false,"hof":458,"w":48,"h":20,"i":21,"st":273946273,"gb":13.01,"sec":355.7,"g":1.2722,"em":1.26e+42,"et":5.74e+41},
-  {"n":"corals","b":"Coral reef","k":242,"lb":142,"p":false,"hof":242,"w":28,"h":25,"i":5,"st":967225741,"gb":20.9,"sec":502.7,"g":1.1402,"em":10400000.0,"et":4180000.0},
-  {"n":"labyrinth","b":"Coral reef","k":278,"lb":238,"p":false,"hof":278,"w":43,"h":38,"i":3,"st":969698213,"gb":20.77,"sec":457.0,"g":1.0355,"em":83.8,"et":30.7},
+  {"n":"corals","b":"Coral reef","k":242,"lb":172,"p":false,"hof":242,"w":28,"h":25,"i":5,"st":3385248505,"gb":14.6,"sec":804.4,"g":1.0881,"em":5381.4,"et":4941.6},
+  {"n":"labyrinth","b":"Coral reef","k":278,"lb":278,"p":true,"hof":278,"w":43,"h":38,"i":3,"st":1644727600,"gb":13.33,"sec":252.7},
   {"n":"imprisoned","b":"Coral reef","k":275,"lb":169,"p":false,"hof":275,"w":47,"h":39,"i":22,"st":344614176,"gb":18.71,"sec":461.4,"g":1.2297,"em":61800000000.0,"et":25400000000.0},
   {"n":"society","b":"Coral reef","k":110,"lb":110,"p":true,"hof":110,"w":24,"h":14,"i":10,"st":516808548,"gb":11.07,"sec":238.1},
   {"n":"creatures","b":"Coral reef","k":447,"lb":219,"p":false,"hof":447,"w":43,"h":35,"i":19,"st":367281918,"gb":17.17,"sec":460.7,"g":1.0549,"em":3360000.0,"et":1500000.0},
@@ -72,9 +73,9 @@ window.LEVELS = [
   {"n":"alibaba","b":"Treasure Cave","k":459,"lb":217,"p":false,"hof":459,"w":40,"h":30,"i":42,"st":233860134,"gb":17.84,"sec":695.2,"g":1.545,"em":9.38e+46,"et":6.09e+46},
   {"n":"cave","b":"Treasure Cave","k":186,"lb":138,"p":false,"hof":186,"w":32,"h":28,"i":10,"st":952035584,"gb":20.66,"sec":418.0,"g":1.2056,"em":163000.0,"et":55100.0},
   {"n":"grail","b":"Treasure Cave","k":1681,"lb":98,"p":false,"hof":1681,"w":51,"h":36,"i":40,"st":162984544,"gb":12.9,"sec":217.3,"g":1.1234,"em":1.28e+81,"et":3.59e+80},
-  {"n":"computer","b":"Dump","k":156,"lb":147,"p":false,"hof":156,"w":36,"h":27,"i":10,"st":1015726328,"gb":21.1,"sec":512.3,"g":1.067,"em":37.8,"et":15.3},
+  {"n":"computer","b":"Dump","k":156,"lb":156,"p":true,"hof":156,"w":36,"h":27,"i":10,"st":1688395536,"gb":13.05,"sec":280.0},
   {"n":"noground","b":"Dump","k":44,"lb":44,"p":true,"hof":44,"w":19,"h":19,"i":5,"st":102927,"gb":0.0,"sec":0.0},
-  {"n":"bathroom","b":"Dump","k":90,"lb":76,"p":false,"hof":90,"w":31,"h":32,"i":26,"st":835602235,"gb":20.31,"sec":407.4,"g":1.5702,"em":11200.0,"et":3760.0},
+  {"n":"bathroom","b":"Dump","k":90,"lb":86,"p":false,"hof":90,"w":31,"h":32,"i":26,"st":3398695562,"gb":14.1,"sec":3691.4,"g":1.3720,"em":50.0,"et":218.0},
   {"n":"duckie","b":"Dump","k":96,"lb":96,"p":true,"hof":98,"w":27,"h":21,"i":10,"st":51931050,"gb":1.16,"sec":15.0},
   {"n":"puzzle","b":"Dump","k":142,"lb":84,"p":false,"hof":142,"w":53,"h":39,"i":31,"st":265146202,"gb":17.36,"sec":392.3,"g":1.2648,"em":14300000.0,"et":5400000.0},
   {"n":"dump","b":"Dump","k":426,"lb":210,"p":false,"hof":426,"w":43,"h":32,"i":34,"st":272426600,"gb":17.66,"sec":639.8,"g":1.1713,"em":1.2e+16,"et":7250000000000000.0},
@@ -84,5 +85,6 @@ window.LEVELS = [
   {"n":"warcraft","b":"Secret Computer","k":573,"lb":211,"p":false,"hof":573,"w":52,"h":37,"i":21,"st":324854506,"gb":17.21,"sec":373.0,"g":1.054,"em":3190000000.0,"et":1150000000.0},
   {"n":"hardware","b":"Secret Computer","k":629,"lb":157,"p":false,"hof":629,"w":40,"h":27,"i":17,"st":363323354,"gb":16.11,"sec":544.9,"g":1.1158,"em":4.65e+23,"et":2.62e+23},
   {"n":"floppy","b":"Secret Computer","k":890,"lb":77,"p":false,"hof":890,"w":51,"h":35,"i":12,"st":326765026,"gb":13.12,"sec":395.0,"g":1.1763,"em":2.81e+58,"et":1.41e+58},
-  {"n":"redhat","b":"Branch of the New Generation","k":283,"lb":97,"p":false,"hof":287,"w":33,"h":31,"i":12,"st":455453534,"gb":16.8,"sec":588.5,"g":1.179,"em":336000000000000.0,"et":196000000000000.0}
+  {"n":"redhat","b":"Branch of the New Generation","k":283,"lb":97,"p":false,"hof":287,"w":33,"h":31,"i":12,"st":455453534,"gb":16.8,"sec":588.5,"g":1.179,"em":336000000000000.0,"et":196000000000000.0},
+  {"n":"ending","b":"Fish House","k":34,"lb":34,"p":true,"hof":null,"w":29,"h":27,"i":5,"st":14252,"gb":0.0,"sec":0.0}
 ];

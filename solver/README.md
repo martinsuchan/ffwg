@@ -20,10 +20,11 @@ different goal. The two share the game's rules and its level content, nothing
 else. See [`docs/`](docs) for this tree's log, and the repo-root `docs/` for the
 port's.
 
-**Status:** the physics port is verified (all 81 recorded reference solutions
-replay to *Solved*). 18 levels are solved to **proven** optimality (music and steel since docs/047); 14 have
-solutions shorter than the archive's (Brian Raiter's *Fish Fillets Solution
-Archive*, kept in `legacy/solution/old/`). `ffsolve results` is the live scoreboard.
+**Status:** the physics port is verified (all 82 recorded reference solutions
+replay to *Solved*). 28 levels are solved to **proven** optimality (music and steel since
+docs/047; ufo, computer, labyrinth and hanoi since docs/050; elevator1, elk and cellar since docs/051; briefcase since docs/052; broom since docs/053); 15 have solutions shorter
+than the archive's (Brian Raiter's *Fish Fillets Solution Archive*, kept in
+`legacy/solution/old/`). `ffsolve results` is the live scoreboard.
 
 ## Layout
 
@@ -105,6 +106,7 @@ scripts\build-solver-rs.ps1                 # build + tests + verify smoke, this
 scripts\build-solver-rs.ps1 -Target all     # win-arm64, win-x64, linux-arm64, linux-x64
 scripts\compare-solvers.ps1                 # interleaved C# vs Rust benchmark (-Mode suite|physics|long)
 solver\rust\target\<triple>\release\ffsolve-rs.exe solve society --memory max
+solver\rust\target\<triple>\release\ffsolve-rs.exe solve ufo --layers --memory max     # prove the known solution shortest
 solver\rust\target\<triple>\release\ffsolve-rs.exe solve steel --corridor --no-record   # A* only near the best known solution
 ```
 
@@ -113,6 +115,28 @@ searches the level narrowed to the cells its best known solution uses (grown by 
 default 1; the rest walled off). A heuristic, not a proof: never recorded in results.csv, and
 the answer is replayed on the original level and kept only if it solves it
 ([docs/044](docs/044-2026-12-10-corridor-search.md)).
+
+Rust only: `solve <level> --layers [--bound N]` answers one question, layer by layer:
+is there a solution of at most N moves? The default N is one less than the known solution,
+so a "no" proves that one shortest. It needs a known length, but only 3-9 bytes per state
+where A\* needs 22-25, and it is faster, so it is the first choice for proving a level that
+A\* cannot finish ([docs/050](docs/050-2026-12-18-layer-search.md),
+[docs/051](docs/051-2026-12-19-turn-with-the-step.md)). A lower `--bound` is
+cheaper and still proves a lower bound. Takes A\*'s `--seconds`, `--memory`, `--nodes`,
+`--threads`, `--no-*`, `--out`, `--progress`, `--quiet` and `--no-record`. With `--bound` at
+the known length it finds a shortest solution of its own. `--table GB` makes the
+main table in that size at once, for searches that just fit: it grows by itself otherwise,
+and the old and the new table then exist side by side. `--table-layouts N` says how many
+item layouts to make it for, if the level has more than 2.6 million. `--forget` lets that table
+drop its oldest states once it is full, for searches that do not fit at all: the answer stays
+right, but some states are searched twice ([docs/053](docs/053-2026-12-19-forgetting.md)). A finished run is recorded in
+results.csv with method `layers`; a stopped one is not. Its status is `solved` if the search
+found the solution itself, `known solution proven shortest` if it only showed that nothing
+shorter exists.
+
+`solve briefcase --layers` is special: a tutorial plays a part of that level itself, and this
+search counts its moves ([docs/052](docs/052-2026-12-19-briefcase-tutorial.md)). The other
+searches and `improve` refuse the level.
 
 Linux binaries are cross-built with `cargo-zigbuild` (needs `zig`, glibc 2.28 or newer)
 and run as `./ffsolve-rs` with the same commands. API and port notes are in
@@ -293,7 +317,7 @@ ffsolve solve --levels-list gems,cabin1,steel [options]
 Levels share nothing, so this is plain parallelism with no locking. `--all` covers
 every level that has a reference solution, skipping `briefcase` and `windoze`
 (their Lua scripting drives play, so a physics-only answer may not be reachable
-in the real game).
+in the real game). For briefcase use `--layers`.
 
 | option | default | meaning |
 | --- | --- | --- |
@@ -537,7 +561,8 @@ log which windows hit their node limit, so they have no `limited` or
 
 The record is **[`docs/results.csv`](docs/results.csv)**, written by the solver
 itself — one row per level, in the order the game is played, grouped by branch.
-It records **plain A\* runs only** (`solve`, `solve --all`): `--macro`, `--items`,
+It records **plain A\* runs** (`solve`, `solve --all`) and finished `--layers` runs
+([docs/050](docs/050-2026-12-18-layer-search.md)), as `method` says: `--macro`, `--items`,
 `--layouts` and the window optimiser do not write here
 ([docs/042](docs/042-2026-12-09-estimates-and-a-star-only-results.md)).
 
@@ -547,7 +572,7 @@ It records **plain A\* runs only** (`solve`, `solve --all`): `--macro`, `--items
 | `branch` | the game's own section name (`Ship Wrecks`, `Treasure Cave`…) |
 | `best`, `bestAuthor` | the hall of fame (`docs/worldfame.lua`) |
 | `bundled` | the solution shipped in `legacy/solution` |
-| `our` | the shortest A\* has found |
+| `our` | the shortest A\* has found, or `--layers` has proven |
 | `width`, `height`, `items` | room size, and models excluding fish and fixed scenery |
 | `proven` … `recorded` | the run: method, bound, expanded, stored, seconds, status |
 | `growth`, `bytesPerState` | unsolved runs since 2026-12-09: how many times the expansion count grew per +1 of the bound near the end of the run (`1.10` = 10 % more per move), and the search's own bytes per stored state |
@@ -702,7 +727,7 @@ puzzle:
 
 ```
 level      hanoi-simple (57x21)
-source     'hanoi' - its 432-move solution still solves this room, so the edit
+source     'hanoi' - its 402-move solution still solves this room, so the edit
            kept the original path (and that is an upper bound)
 ```
 
@@ -862,14 +887,14 @@ the same limits by hand (none by default). `log.jsonl` records each command's ru
 any change to `FishFillets.Physics` or `FishFillets.Search`. It covers these things (see
 [`docs/002`](docs/002-2026-08-14-test-project.md), [`docs/004`](docs/004-2026-08-14-from-scratch-solver.md)):
 
-- **the corpus**, one case per level: all 81 recorded solutions must replay to
+- **the corpus**, one case per level: all 82 recorded solutions must replay to
   *Solved*. This is what proves the port matches the real game.
 - **invalid solutions**, that wrong answers are rejected — and at the right place.
   A validator that accepts every real solution is worthless if it also accepts bad
   ones.
 - **individual rules**, in hand-built rooms: pushing by power, turning, falling,
   automatic escape, death by stress.
-- **the level reduction**, checked against all 81 solutions — nothing it freezes
+- **the level reduction**, checked against all 82 solutions — nothing it freezes
   may ever move during real play.
 - **the results record**, that a run survives the CSV round trip, that a merge
   never loses a better result, and that the world-map parse still yields a branch

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ff_physics::{Corpus, Room, SolutionValidator};
+use ff_search::tutorial::Tutorial;
 
 use crate::cli::{CommandResult, has_flag, pad_left, pad_right, take_option};
 use crate::format;
@@ -48,12 +49,18 @@ pub(crate) fn verify(corpus: &Corpus, args: &[String]) -> CommandResult {
         total_moves += result.steps as i64;
 
         let steps = pad_left(&result.steps.to_string(), 5);
-        if result.solved {
+        // By the rules it may solve the level, and still not be playable (solver/docs/052).
+        let playable = Tutorial::of(level).is_none_or(|t| t.allows(&mut room, &solution));
+        if result.solved && playable {
             solved += 1;
             outln!("{} {} {steps} moves", pad_right("SOLVED", 7), pad_right(level, 14));
         } else {
             failed += 1;
-            let why = result.error.as_deref().unwrap_or("played out but the room is not solved");
+            let why = result.error.as_deref().unwrap_or(if result.solved {
+                "solves the room, but the level's tutorial starts on the way and goes elsewhere"
+            } else {
+                "played out but the room is not solved"
+            });
             outln!("{} {} {steps} moves - {why}", pad_right("FAILED", 7), pad_right(level, 14));
         }
     }

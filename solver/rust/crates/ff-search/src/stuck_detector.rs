@@ -45,11 +45,12 @@ use crate::level_reduction::LevelReduction;
 use crate::state_store::StateStore;
 use crate::stuck_analysis::{ShapeTables, StuckAnalysis};
 
-/// Layouts kept before the cache is dropped wholesale.
+/// Layouts kept before the cache is dropped wholesale, per [`CACHE_BYTE_LIMIT`] allowed.
 const CACHE_LIMIT: i64 = 1 << 18;
 
-/// Distance-map bytes kept before the cache is dropped wholesale.
-const CACHE_BYTE_LIMIT: i64 = 256 << 20;
+/// Distance-map bytes kept before the cache is dropped wholesale, unless
+/// [`StuckDetector::set_cache_limit`] allows more.
+pub const CACHE_BYTE_LIMIT: i64 = 256 << 20;
 
 /// Lock shards of the shared verdict cache (a power of two).
 pub const SHARDS: usize = 64;
@@ -83,6 +84,7 @@ pub struct StuckDetector {
     shards: Box<[Mutex<Shard>]>,
     cached: AtomicI64,
     cached_bytes: AtomicI64,
+    byte_limit: AtomicI64,
     analyses: AtomicI64,
     analysis_nanos: AtomicI64,
 }
@@ -141,6 +143,7 @@ impl StuckDetector {
             shards,
             cached: AtomicI64::new(0),
             cached_bytes: AtomicI64::new(0),
+            byte_limit: AtomicI64::new(CACHE_BYTE_LIMIT),
             analyses: AtomicI64::new(0),
             analysis_nanos: AtomicI64::new(0),
         })
@@ -179,11 +182,27 @@ impl StuckDetector {
 
     /// Drops the cache once it is full. Call only while no other thread is using the detector.
     pub fn trim_if_full(&self) {
-        if self.cached.load(Ordering::Relaxed) >= CACHE_LIMIT
-            || self.cached_bytes.load(Ordering::Relaxed) >= CACHE_BYTE_LIMIT
-        {
+        if self.is_full() {
             self.drop_all();
         }
+    }
+
+    /// Whether [`trim_if_full`](Self::trim_if_full) would drop the cache.
+    pub fn is_full(&self) -> bool {
+        let limit = self.byte_limit.load(Ordering::Relaxed);
+        self.cached.load(Ordering::Relaxed) >= limit / (CACHE_BYTE_LIMIT / CACHE_LIMIT)
+            || self.cached_bytes.load(Ordering::Relaxed) >= limit
+    }
+
+    /// Distance-map bytes the cache may hold from now on. It changes the speed only: a
+    /// verdict that was dropped is worked out again.
+    pub fn set_cache_limit(&self, bytes: i64) {
+        self.byte_limit.store(bytes, Ordering::Relaxed);
+    }
+
+    /// Distance-map bytes the cache holds.
+    pub fn cached_bytes(&self) -> i64 {
+        self.cached_bytes.load(Ordering::Relaxed)
     }
 
     pub fn clear(&self) {

@@ -14,9 +14,9 @@
 
 <header class="hero band">
  <div class="wrap">
-  <div class="top"><span>Fish Fillets – Next Generation · solver · status on 11 Dec 2026</span><a href="index.html" hreflang="cs">Česká verze</a></div>
+  <div class="top"><span>Fish Fillets – Next Generation · solver · status on 19 Dec 2026</span><a href="index.html" hreflang="cs">Česká verze</a></div>
   <h1>Two fish, 81 rooms and a computer looking for the shortest way out</h1>
-  <p class="lead">Over four months we built a solver that has <b>proven</b> the shortest possible solution for 18 levels, shortened the best publicly available solutions on 14 levels by 250 moves in total, and set new records on 9 levels of the game's hall of fame. On the rest of the game it hits a wall, and that is where we are looking for new ideas and new people.</p>
+  <p class="lead">Over four months we built a solver that has <b>proven</b> the shortest possible solution for 28 levels, shortened the best publicly available solutions on 15 levels by 280 moves in total, and set new records on 9 levels of the game's hall of fame. On the rest of the game it hits a wall, and that is where we are looking for new ideas and new people.</p>
   <div class="strip">
    <figure><img src="img/wc.webp" alt="Level wc: a small room with a toilet and two fish" width="345" height="330"><figcaption><span class="tag t-ok">proven optimal</span><b>wc · 100 moves</b>Solved in a fraction of a second.</figcaption></figure>
    <figure><img src="img/society.webp" alt="Level society: a narrow room with a steel bar" width="360" height="210"><figcaption><span class="tag t-ok">proven optimal</span><b>society · 110 moves</b>517 M positions, 11 GB of memory, 4 minutes.</figcaption></figure>
@@ -24,9 +24,9 @@
    <figure><img src="img/corals.webp" alt="Level corals: a coral cave with a heavy pipe" width="420" height="375"><figcaption><span class="tag t-no">out of reach</span><b>corals · 252 moves</b>Only 5 items, and still unsolved.</figcaption></figure>
   </div>
   <div class="figs">
-   <div class="fig1"><div class="num">18</div><div class="lab">levels with a proven shortest solution</div></div>
-   <div class="fig1"><div class="num">14</div><div class="lab">levels shorter than the public solution archive</div></div>
-   <div class="fig1"><div class="num">−250</div><div class="lab">moves saved in total</div></div>
+   <div class="fig1"><div class="num">28</div><div class="lab">levels with a proven shortest solution</div></div>
+   <div class="fig1"><div class="num">15</div><div class="lab">levels shorter than the public solution archive</div></div>
+   <div class="fig1"><div class="num">−280</div><div class="lab">moves saved in total</div></div>
    <div class="fig1"><div class="num">9</div><div class="lab">new hall-of-fame records</div></div>
   </div>
  </div>
@@ -80,10 +80,11 @@
    </ul>
   </div>
   <div>
-   <h3>What it solved: 18 levels, proven optimal</h3>
+   <h3>What is solved: 28 levels, proven optimal</h3>
    <div class="scroll"><table>
     <thead><tr><th>level</th><th class="n">moves</th><th class="n">expansions</th><th class="n">memory</th><th class="n">time</th></tr></thead>
     <tbody>
+     <tr><td>ending (At Home, the last level)</td><td class="n">34</td><td class="n">0.01 M</td><td class="n">&lt;1 MB</td><td class="n">&lt;0.1 s</td></tr>
      <tr><td>cannons</td><td class="n">39</td><td class="n">0.15 M</td><td class="n">6 MB</td><td class="n">0.1 s</td></tr>
      <tr><td>noground</td><td class="n">44</td><td class="n">0.09 M</td><td class="n">3 MB</td><td class="n">&lt;0.1 s</td></tr>
      <tr><td>start</td><td class="n">54</td><td class="n">0.21 M</td><td class="n">7 MB</td><td class="n">&lt;0.1 s</td></tr>
@@ -97,18 +98,27 @@
      <tr><td>society</td><td class="n">110</td><td class="n">420 M</td><td class="n">11.1 GB</td><td class="n">4.0 min</td></tr>
      <tr><td>library</td><td class="n">111</td><td class="n">4.5 M</td><td class="n">120 MB</td><td class="n">1.4 s</td></tr>
      <tr><td><b>viking1</b> (new)</td><td class="n">119</td><td class="n">349 M</td><td class="n">7.9 GB</td><td class="n">2.5 min</td></tr>
+     <tr><td><b>computer</b> (new, by layers)</td><td class="n">156</td><td class="n">1,688 M</td><td class="n">13.1 GB</td><td class="n">4.7 min</td></tr>
      <tr><td>stairs</td><td class="n">163</td><td class="n">19 M</td><td class="n">455 MB</td><td class="n">5.0 s</td></tr>
      <tr><td>cabin1</td><td class="n">168</td><td class="n">70 M</td><td class="n">2.0 GB</td><td class="n">20.8 s</td></tr>
      <tr><td><b>steel</b> (new, Rust)</td><td class="n">185</td><td class="n">564 M</td><td class="n">14.1 GB</td><td class="n">7.9 min</td></tr>
+     <tr><td><b>broom</b> (new, by layers)</td><td class="n">193</td><td class="n">9,428 M</td><td class="n">13.3 GB</td><td class="n">25.8 min</td></tr>
+     <tr><td><b>elevator1</b> (new, by layers)</td><td class="n">200</td><td class="n">1,813 M</td><td class="n">8.7 GB</td><td class="n">6.4 min</td></tr>
      <tr><td><b>rotate</b> (new)</td><td class="n">213</td><td class="n">375 M</td><td class="n">8.1 GB</td><td class="n">2.2 min</td></tr>
+     <tr><td><b>briefcase</b> (new, with its tutorial)</td><td class="n">225</td><td class="n">0.31 M</td><td class="n">33 MB</td><td class="n">0.5 s</td></tr>
+     <tr><td><b>elk</b> (new, by layers)</td><td class="n">257</td><td class="n">1,746 M</td><td class="n">8.4 GB</td><td class="n">4.4 min</td></tr>
+     <tr><td><b>labyrinth</b> (new, by layers)</td><td class="n">278</td><td class="n">1,645 M</td><td class="n">13.3 GB</td><td class="n">4.2 min</td></tr>
+     <tr><td><b>ufo</b> (new, by layers)</td><td class="n">283</td><td class="n">1,122 M</td><td class="n">3.3 GB</td><td class="n">4.7 min</td></tr>
+     <tr><td><b>cellar</b> (new, by layers)</td><td class="n">375</td><td class="n">4,178 M</td><td class="n">14.0 GB</td><td class="n">12.9 min</td></tr>
      <tr><td><b>music</b> (new, Rust)</td><td class="n">393</td><td class="n">731 M</td><td class="n">17.2 GB</td><td class="n">5.5 min</td></tr>
+     <tr><td><b>hanoi</b> (new, by layers)</td><td class="n">402</td><td class="n">7,236 M</td><td class="n">17.9 GB</td><td class="n">26.3 min</td></tr>
     </tbody></table></div>
-   <p class="note">A laptop (12 cores, 32 GB); rotate and viking1 were added in the check run of 9 Dec 2026, music and steel on 12 Dec in the Rust port after its memory pass. Times and memory are from 12 Dec, when every level in the table ran again in Rust after the memory pass (12 threads, 23–28 bytes per state, gems 39): about 3× faster than in the check run and, on the large levels, 30–40% less memory, for the same number of expansions. The other 17 results all equal the hall-of-fame record, which also proves those human records optimal. In addition, the bonus part of windoze, cut out as a room of its own, has a proven optimum of 164.</p>
+   <p class="note">A laptop (12 cores, 32 GB); rotate and viking1 were added in the check run of 9 Dec 2026, music and steel on 12 Dec in the Rust port after its memory pass. Ufo, computer, labyrinth, hanoi, elevator1, elk, cellar, briefcase and broom were proven on 18 and 19 Dec by the layer search (below), the others by A*. Their times and memory are from 12 Dec, when they ran again in Rust after the memory pass (12 threads, 23–28 bytes per state, gems 39): about 3× faster than in the check run and, on the large levels, 30–40% less memory, for the same number of expansions. The other 26 results all equal the hall-of-fame record, which also proves those human records optimal. The last level, <code>ending</code>, is not in the hall of fame. In addition, the bonus part of windoze, cut out as a room of its own, has a proven optimum of 164.</p>
   </div>
  </div>
 
- <h3 id="chart">How far A* got: the proven lower bound as a share of the shortest known solution</h3>
- <p>When A* does not finish, it still leaves a proven lower bound: "no solution shorter than <i>f</i> moves exists". 100% means solved and proven. In the check run of 9 Dec every level ran the same way: until the laptop's memory ran out. Music, steel, ufo and hanoi then ran once more on 10 Dec in the Rust port, which gets a little further in the same memory, and on 12 Dec, after the memory pass, music and steel ran to the end; ufo stopped 3 moves short of the record. Elevator1, labyrinth, cave, reactor and broom ran again on 12 Dec as a check and raised their lower bounds by 4–16 moves.</p>
+ <h3 id="chart">How far we got: the proven lower bound as a share of the shortest known solution</h3>
+ <p>When A* does not finish, it still leaves a proven lower bound: "no solution shorter than <i>f</i> moves exists". 100% means solved and proven. In the check run of 9 Dec every level ran the same way: until the laptop's memory ran out. Music, steel, ufo and hanoi then ran once more on 10 Dec in the Rust port, which gets a little further in the same memory, and on 12 Dec, after the memory pass, music and steel ran to the end; ufo stopped 3 moves short of the record. Elevator1, labyrinth, cave, reactor and broom ran again on 12 Dec as a check and raised their lower bounds by 4–16 moves. Ufo, computer, labyrinth and hanoi got to 100% on 18 and 19 Dec, by the layer search, which also raised cellar from 325 to 349.</p>
  <div class="chart-head">
   <span class="key"><i style="background:var(--s1)"></i>proven optimal</span>
   <span class="key"><i style="background:var(--s2)"></i>open – lower bound</span>
@@ -129,14 +139,19 @@
  <details><summary>Table of estimates</summary><div class="scroll"><table>
   <thead><tr><th>level</th><th class="n">lower bound</th><th class="n">shortest known</th><th class="n">growth per move</th><th class="n">memory</th><th class="n">time</th></tr></thead>
   <tbody id="est-table"></tbody></table></div></details>
- <p class="col">Music and steel, estimated at ~24 and ~40 GB, fitted in the laptop after the memory pass on 12 Dec and are proven. Closest now is ufo: lower bound 280 against the record of 283, an estimated ~23 GB and ~8 min – only a few GB more than the laptop leaves the solver. Up to 128 GB adds computer (lower bound 147 against the record of 156, ~38 GB, ~15 min) and now labyrinth (238 against 278, ~84 GB, ~31 min). Up to 1 TB: elevator1, elk and hanoi. For 47 of the 61 open levels the estimate is over a petabyte – no hardware helps there, only a better estimate of the moves left. The chart folds them into one row; the table lists them all.</p>
+ <p class="col">Music and steel, estimated at ~24 and ~40 GB, fitted in the laptop after the memory pass on 12 Dec and are proven. Ufo, computer and labyrinth were estimated at another ~23, ~38 and ~84 GB; on 18 Dec they fitted in the laptop thanks to the layer search (below). Hanoi, estimated at ~315 GB for A*, was settled on 19 Dec in 18 GB, and on the same day elevator1 (estimated at ~240 GB) in 9 GB, elk (~520 GB) in 8 GB, cellar in 14 GB and broom (~2.5 TB) in 13 GB. Closest now is reef (169, at least 152 proven), which may just fit in the laptop, then bathroom (90, at least 86), which the layer search should settle with about 45–50 GB. For 46 of the 54 open levels the estimate is over a petabyte – no hardware helps there, only a better estimate of the moves left. The chart folds them into one row; the table lists them all.</p>
+
+ <h3 id="layers">The layer search: a proof in a fraction of the memory</h3>
+ <p class="col">For most open levels a good solution is known, and only the proof that nothing shorter exists is missing. Since 18 Dec there is a leaner search for that (<code>--layers</code>). It asks only "is there a solution of at most N moves?" and goes through the positions layer by layer, by the number of moves from the start. A position from which the estimate says it is too late is dropped; the estimate is A*'s and never overshoots. Nothing else is remembered about a position, and the table stores only the part of its number that its place in the table does not tell, so a position takes 3–9 bytes instead of 22–25. On seven large levels that A* had proven too, it gave the same lengths 1.9–3.9× faster. With the same settings both methods counted exactly the same number of positions (360,078,384 on <code>society</code>; that was before the saving described below).</p>
+ <p class="col">That settled <b>ufo</b> (283), <b>computer</b> (156) and <b>labyrinth</b> (278). The solver first proved that nothing shorter exists, and then found solutions of its own, as long as the hall-of-fame records but different. <b>Hanoi</b> is more interesting still: only the length of the 402-move record was known, and the shortest solution available had 432. In 26 minutes the solver went through 7.2 billion positions and found a 402-move way of its own, which also proves that there is no shorter one. It shares no position with the original solution but the start.</p>
+ <p class="col">For <b>elevator1</b> (200) one more saving of 19 Dec did it. A position used to be stored once for each way the fish can face. Now a turn is made with the step after it, and a position that differs from an earlier one only in how the fish face is dropped if the earlier one can be turned into it in time. The search goes through 3.5–3.9× fewer positions and the length comes out the same. Instead of an estimated 21–24 GB it took 8.7 GB and 6 minutes. <b>Elk</b> (257) followed at once, in 4.4 minutes and 8.4 GB, and <b>cellar</b> (375) in 13 minutes and 14 GB. The latest is <b>broom</b> (193): its 9.4 billion positions would not fit in memory, so a full table forgets the oldest ones. The proof does not suffer, as a forgotten position is at worst searched twice. In 26 minutes and 13 GB it came out that no solution within 192 moves exists.</p>
 
  <div class="two" style="margin-top:28px">
   <div>
    <h3>Where it stops, and what limits it</h3>
    <p><b>The heuristic, not the speed.</b> "The fish's distance to the border in an empty room" cannot see the items that have to be rearranged. At the start of <code>map</code> it estimates 8 moves out of 2127, on <code>city</code> 69 out of 485. Its shape is right (it rises and falls with the true remaining cost: correlation 0.63–0.98), it is just an order of magnitude too small, and A* then tries almost everything blindly.</p>
    <p><b>Memory runs out before time.</b> In the check run every unsolved level stopped on memory, after 3–27 minutes, with 110–640 M stored states (27–134 bytes per state). The laptop has 32 GB, of which ~15–17 GB were left for the solver.</p>
-   <p><b>The exponential.</b> Each extra move of lower bound costs ×1.02 to ×1.62 more positions on the open levels. <code>corals</code> (28×25, 5 items) stopped after 967 M stored states at a lower bound of 142 out of 242; at ×1.14 per move, finishing would take on the order of 10 petabytes.</p>
+   <p><b>The exponential.</b> Each extra move of lower bound costs ×1.02 to ×1.62 more positions on the open levels. With A*, <code>corals</code> (28×25, 5 items) stopped after 967 M stored states at a lower bound of 142 out of 242. The layer search got to 172 with 3.4 G; at ×1.09 per move, finishing would take a few terabytes.</p>
   </div>
   <div class="card">
    <h3>Two helper modes</h3>
@@ -169,6 +184,7 @@
   <tbody>
    <tr><td>map</td><td class="n">2127</td><td class="n">1997</td><td class="n">−130</td><td class="n">1541</td><td class="bad">record not yet</td></tr>
    <tr><td>barrel</td><td class="n">1237</td><td class="n">1195</td><td class="n">−42</td><td class="n">1229</td><td class="good">new record −34</td></tr>
+   <tr><td>hanoi (by layers)</td><td class="n">432</td><td class="n">402</td><td class="n">−30</td><td class="n">402</td><td class="good">record equalled, proven optimal</td></tr>
    <tr><td>hole</td><td class="n">465</td><td class="n">439</td><td class="n">−26</td><td class="n">459</td><td class="good">new record −20</td></tr>
    <tr><td>propulsion</td><td class="n">1964</td><td class="n">1940</td><td class="n">−24</td><td class="n">1964</td><td class="good">new record −24</td></tr>
    <tr><td>linux</td><td class="n">656</td><td class="n">650</td><td class="n">−6</td><td class="n">596</td><td class="bad">record not yet</td></tr>
@@ -191,7 +207,7 @@
    <ul>
     <li><code>duckie</code>: the proven optimum of 96 and the original 98 share only the start and the first 4 moves. Windows 8–40 found nothing.</li>
     <li><code>corals</code>: windows up to 148 moves, nothing. The record of 242 is 10 shorter.</li>
-    <li><code>hanoi</code> (window 112, 30 missing), <code>city</code> (60, 4 missing), <code>nowall</code>, <code>pavement</code>, <code>atlantis</code>, <code>floppy</code>, <code>linux</code>, <code>grail</code> – windows of that size found no way to the record; the difference apparently lies elsewhere.</li>
+    <li><code>city</code> (window 60, 4 missing), <code>nowall</code>, <code>pavement</code>, <code>atlantis</code>, <code>floppy</code>, <code>linux</code>, <code>grail</code> – windows of that size found no way to the record; the difference apparently lies elsewhere. On <code>hanoi</code> (window 112) it did: the layer search found the way that is 30 moves shorter, and it is an entirely different one.</li>
    </ul>
    <p><b>The cost grows exponentially with the window.</b> On barrel ~4× per +4 moves, on pavement ~1.36× per move; a 100-move window would cost on the order of 10<sup>12</sup> nodes. Deep windows on barrel and propulsion hit the ~6.5 GB memory limit when they had proven 61 of 65 moves (and similarly 71/77, 82/90, 97/103) – a short way from done.</p>
   </div>
@@ -222,7 +238,7 @@
   <div class="card"><p class="verdict v-no">Out of reach</p><h3>A complete level reducer</h3><p>"Can this item ever move?" is as hard as solving the level. What is left is a safe over-approximation (never freeze what moves) – and three versions in a row were wrong until a test against 32,031 moves of real solutions caught them.</p></div>
   <div class="card"><p class="verdict v-part">Instructive</p><h3>corals by hand</h3><p>The whole level worked out as a player would, with single claims proven by small searches. Moves 108–252 and the lifting phase are provably optimal; no shorter plan was found. The 242 record may come from an older version of the rules. It produced the idea of searching backwards from the end and towards milestones.</p></div>
   <div class="card"><p class="verdict v-part">Exact, but slow</p><h3>A transformer with written weights</h3><p>The game's physics as a looped transformer with hand-compiled (never trained) weights: 31,549 moves from 80 solutions (all but the scripted windoze) without a single error, distance fields 164/164. It solves micro-levels, but is ~10<sup>4</sup>× slower than C# – not enough for real levels.</p></div>
-  <div class="card"><p class="verdict v-no">Does not count</p><h3>briefcase and windoze</h3><p>On <code>briefcase</code> the solver found 219 moves, below the 225 record – but a tutorial script drives that level, so a player cannot take that route. Scripted levels are left out of batches; windoze is solved in parts.</p></div>
+  <div class="card"><p class="verdict v-part">Half and half</p><h3>briefcase and windoze</h3><p>On <code>briefcase</code> the solver found 219 moves, below the 225 record – but halfway a tutorial script takes over and swims the fish elsewhere, so a player cannot make those moves. Since 19 Dec the solver counts the 22 moves of the tutorial too, and the 225 record is proven shortest. Scripted levels are still left out of batches; windoze is solved in parts.</p></div>
   <div class="card"><p class="verdict v-no">Dead end</p><h3>Micro-optimising and treacherous measurements</h3><p>Branch-free bit packing was slower (120 → 134 ns). Twice, measurements nearly fooled us – once a 2–3× "slowdown" caused by a loaded machine, once an up to 2× "speedup" caused by run order and garbage-collector state. Since then: CPU time, interleaved A/B runs, a fixed node budget.</p></div>
  </div>
 </div></section>
@@ -238,7 +254,7 @@
   <figure><img src="img/duckie.webp" alt="Level duckie with a rubber duck" loading="lazy" width="405" height="315"><figcaption><span class="tag t-ok">proven · 96</span><br><b>duckie</b> – A* found a solution 2 moves shorter than players had in 20 years.</figcaption></figure>
   <figure><img src="img/hole.webp" alt="Level hole" loading="lazy" width="750" height="600"><figcaption><span class="tag t-win">shortened · 465 → 439</span><br><b>hole</b> – mainly ten small shortcuts of 2–4 moves around moves 113–232, twelve in all.</figcaption></figure>
   <figure><img src="img/propulsion.webp" alt="Level propulsion" loading="lazy" width="615" height="570"><figcaption><span class="tag t-win">shortened · 1964 → 1940</span><br><b>propulsion</b> – the second-longest solution in the game; A*'s lower bound is only 76.</figcaption></figure>
-  <figure><img src="img/hanoi.webp" alt="Level hanoi" loading="lazy" width="855" height="315"><figcaption><span class="tag t-no">out of reach · 432 / record 402</span><br><b>hanoi</b> – windows up to 112 moves found nothing; the missing 30 are apparently elsewhere.</figcaption></figure>
+  <figure><img src="img/hanoi.webp" alt="Level hanoi" loading="lazy" width="855" height="315"><figcaption><span class="tag t-ok">proven · 432 → 402</span><br><b>hanoi</b> – windows up to 112 moves found nothing. The layer search found an entirely different way, 30 moves shorter.</figcaption></figure>
   <figure><img src="img/experiments.webp" alt="Level experiments with many items" loading="lazy" width="720" height="525"><figcaption><span class="tag t-no">out of reach · 706 → 702</span><br><b>experiments</b> – 76 items, 134 bytes per state: memory ran out after only 109 M states, at a bound of 87. A deep window at least shortened it by 4 moves on 11 Dec.</figcaption></figure>
   <figure><img src="img/corals.webp" alt="Level corals" loading="lazy" width="420" height="375"><figcaption><span class="tag t-no">out of reach · 252 / record 242</span><br><b>corals</b> – 5 items, but the heavy pipe has to be raised with a "jack" of two items and propped up. 171 of the 252 moves are item work the heuristic cannot see.</figcaption></figure>
  </div>
@@ -249,13 +265,13 @@
  <h2>Where the levers are: the heuristic, memory, and only then the language</h2>
  <div class="cards">
   <div class="card"><h3>Rust: faster and 2–3× leaner</h3><p>Since 10 Dec there is <code>ffsolve-rs</code>, a 1:1 port to Rust that expands exactly the same states as C# (1.2× faster and 13% leaner on memory at the port). Rust-only optimisation on 11 and 12 Dec added 1.85× on one thread and 2.4× on 12 threads. Then came memory: an item's position is stored as its index in the list of cells it can ever occupy; each layout of the items is stored once and shared by every fish position; and a node keeps only what it must. A state takes 21–24 bytes instead of 36–73, so the same memory holds 1.5–3.3× more states – with the same counts and solutions as C#. The first full run proved music (393 moves, 794 M states, 5.5 min). Against ×1.02–×1.62 growth per move and estimates in terabytes it is still only a constant factor: it moves the frontier by a few levels, not by orders of magnitude. Rust is now the main implementation for further work (C# stays as the reference, the editor and the agent harness).</p></div>
-  <div class="card"><h3>Bigger machines</h3><p>Everything so far ran on a laptop (ARM64 Snapdragon X Elite, 12 cores, 32 GB; its firmware at times held the clock at 41%). The estimates above say exactly what a bigger machine would bring: with 128 GB probably 3 more proven levels (ufo, computer, labyrinth), with 1 TB 6. The memory guard already handles Linux (not yet tried on a real machine). The window optimiser is almost perfectly parallel and limited by memory per window: by a rough estimate, a machine with tens to hundreds of GB (up to ~1 TB) would finish the blocked deep windows (they lack 4–14 moves). For A*, the state table has to be split between threads first (sharding by hash, as in HDA*): today the merge runs on one thread and 12 threads give only ~3×.</p></div>
+  <div class="card"><h3>Bigger machines</h3><p>Everything so far ran on a laptop (ARM64 Snapdragon X Elite, 12 cores, 32 GB; its firmware at times held the clock at 41%). What a bigger machine would bring: with 64 GB the layer search should settle bathroom. The memory guard already handles Linux (not yet tried on a real machine). The window optimiser is almost perfectly parallel and limited by memory per window: by a rough estimate, a machine with tens to hundreds of GB (up to ~1 TB) would finish the blocked deep windows (they lack 4–14 moves). A* merges its results on one thread, so 12 threads give only ~3×; the layer search already writes to the table from all threads at once.</p></div>
   <div class="card"><h3>Disk instead of RAM</h3><p>External-memory A*/BFS with delayed duplicate detection (as in the record computations on Rubik's cube and the 15-puzzle) could move the ceiling from hundreds of millions to tens of billions of states on a fast SSD. Not tried yet.</p></div>
   <div class="card"><h3>Gaps in the heuristic</h3><p>It cannot see items without a goal, which is most of the work. Candidates: <b>pattern databases</b> over 1 fish and 1–2 items (the maximum over patterns stays admissible), <b>landmarks</b> ("pipe C must rise to y ≤ 12, so at least 4 lifts"), and for windows a real bound for items instead of the maximum. An inadmissible learned heuristic for the "find anything" mode.</p></div>
   <div class="card"><h3>Milestone searches</h3><p>From the corals analysis: proving the optimum backwards from the end of a known solution is cheap (from move 155: 0.36 M expansions; from move 108: 49 M), and a search to a sub-goal such as <code>C.y&lt;=9</code> splits an impossible task into feasible ones. A prototype was built outside the repository; it belongs in <code>ffsolve</code> as <code>solve --prefix --goal</code>.</p></div>
   <div class="card"><h3>Compared with Sokoban</h3><p>Sokoban solvers (Rolling Stone, YASS, Festival – which in 2020 became the first to solve all 90 levels of the XSokoban set) rest on player-position normalisation, a lower bound from matching boxes to goals, deadlock tables and tunnel macros – and they mostly look for <i>a</i> solution, not the shortest. Here walking costs moves, items have no goals, and gravity and death come on top. What transfers: deadlocks (we have them) and abstraction/PDBs (we do not yet).</p></div>
   <div class="card"><h3>An AI harness: the way, or not yet?</h3><p><code>ffgame</code> gives an agent a text map, macros, and on the full track A* for sub-goals. Results: all 11 of the 12 tutorial scenarios that were played, solved optimally (the twelfth was not played because of an account limit), <code>cabin1</code> at its optimum of 168 (6.5–8.5 min), <code>society</code> solved but at 354 moves against 110, <code>corals</code> and <code>cabin2</code> unsolved after hours. Verdict: not for records yet. The promising split is that the model plans milestones and the exact search fills them in.</p></div>
-  <div class="card"><h3>Where the most is to gain</h3><p>Records still ahead of us: <code>map</code> (1997 / 1541), <code>linux</code> (650 / 596), <code>floppy</code> (944 / 890), <code>atlantis</code> (570 / 531), <code>hanoi</code> (432 / 402). Windows found no way to the record on any of them, so they apparently need an entirely different route – better search from the start, not bigger windows.</p></div>
+  <div class="card"><h3>Where the most is to gain</h3><p>Records still ahead of us: <code>map</code> (1997 / 1541), <code>linux</code> (650 / 596), <code>floppy</code> (944 / 890), <code>atlantis</code> (570 / 531). Windows found no way to the record on any of them, so they apparently need an entirely different route – better search from the start, not bigger windows.</p></div>
  </div>
 </div></section>
 

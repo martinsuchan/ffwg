@@ -31,7 +31,7 @@ fn main() {
     let mut trials: Vec<Trial> = Vec::new();
     let count = names.len();
     trials.push(case("Corridor::covers_every_solution", move || {
-        assert_eq!(count, 81, "levels with a solution in legacy/solution");
+        assert_eq!(count, 82, "levels with a solution in legacy/solution");
     }));
 
     for name in names {
