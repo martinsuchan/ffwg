@@ -163,6 +163,16 @@ fn main() {
         assert!(fame.len() >= 80, "{} entries", fame.len());
     }));
 
+    trials.push(case("Metadata::hall_of_fame_numbers", || {
+        // The numbering of fillets.sourceforge.net/halloffame.php: the original
+        // game's 70 levels, then the ones added by players.
+        let numbers = ff_testkit::corpus().hall_of_fame_numbers();
+        assert_eq!(numbers.len(), 81);
+        for (name, number) in [("start", 1), ("wc", 8), ("submarine", 9), ("floppy", 70), ("hanoi", 71), ("redhat", 81)] {
+            assert_eq!(numbers.get(name), Some(&number), "{name}");
+        }
+    }));
+
     trials.push(case("Metadata::world_map", || {
         let map = ff_testkit::corpus().world_map();
         // 81 branch_addNode calls; "ending" is branch_setEnding, so not a node.

@@ -1,5 +1,5 @@
 //! Port of `SheetWriter.cs`: a minimal .xlsx writer for the solver's tables
-//! (results.xlsx, window-results.xlsx): typed cells, a frozen bold header, an
+//! (ff1-results.xlsx, window-results.xlsx): typed cells, a frozen bold header, an
 //! AutoFilter, and the same bytes for the same table, so a committed copy only
 //! changes when its data does. One worksheet per [`Table`], in order.
 //!

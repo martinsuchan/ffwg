@@ -4,7 +4,7 @@
 //! from the game's original). Same options, defaults, console text, `--state`
 //! and `--window-log` formats as C#, so a state file written by either tool
 //! resumes in the other. The rounds go to docs/window-results.csv exactly when
-//! C# records them; results.csv is not written (solver/docs/042).
+//! C# records them; ff1-results.csv is not written (solver/docs/042).
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
@@ -860,7 +860,7 @@ pub(crate) fn improve(corpus: &Corpus, args: &[String]) -> CommandResult {
 
     let final_length = moves.chars().count() as i32;
     let saved = original - final_length;
-    // The window optimiser's results go to window-results.csv only; results.csv
+    // The window optimiser's results go to window-results.csv only; ff1-results.csv
     // holds plain A* runs (solver/docs/042).
 
     let size = run.size.load(Ordering::SeqCst);

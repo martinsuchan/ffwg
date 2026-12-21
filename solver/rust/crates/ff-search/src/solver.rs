@@ -45,7 +45,7 @@ use crate::memory_guard::{Lease, MemoryGuard};
 use crate::relaxed_distance::RelaxedDistance;
 use crate::solver_key::SolverKey;
 use crate::state_store::{OutOfMemory, StateStore};
-use crate::stuck_detector::{Probe, StuckDetector, Verdict, VerdictHandle};
+use crate::stuck_detector::{Probe, StuckDetector, Verdict};
 use crate::work_heuristic::WorkHeuristic;
 
 /// Which redundant-ordering reduction to apply, if any (solver/docs/011).
@@ -733,7 +733,7 @@ impl Solver {
 
             // The parent's stuck verdict, for every child that only moved a
             // fish: same items, same layout, same verdict.
-            let parent_verdict: Option<VerdictHandle> = if self.stuck_active {
+            let parent_verdict: Option<Verdict> = if self.stuck_active {
                 Some(self.stuck.layout_verdict(&self.room, &self.wide, &mut self.stuck_probe))
             } else {
                 None
@@ -785,7 +785,7 @@ impl Solver {
                 if self.stuck_active && h > 0 {
                     let owned;
                     let verdict: &Verdict = if self.room.last_move_was_fast() {
-                        parent_verdict.as_deref().expect("the parent's verdict while the rule is on")
+                        parent_verdict.as_ref().expect("the parent's verdict while the rule is on")
                     } else {
                         owned = self.stuck.layout_verdict(&self.room, &self.key, &mut self.stuck_probe);
                         &owned
@@ -877,7 +877,6 @@ impl Solver {
             }
 
             self.report_progress(options, stopwatch, expanded, f, &mut next_report);
-            self.stuck.trim_if_full();
             self.end_stuck_probation(expanded);
 
             if expanded >= options.max_nodes {

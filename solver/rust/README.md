@@ -180,7 +180,7 @@ parent links `i32` (-1 = root), costs/estimates `u16`, queue items `u32`.
 
 | Rust | C# | Notes |
 |---|---|---|
-| `stuck_detector::{StuckDetector, Probe, Verdict}` | `StuckDetector` | `Sync`; verdict cache = 64 `Mutex<HashMap<Box<[u8]>, VerdictHandle>>` shards (C# `ConcurrentDictionary`), dropped wholesale at 2^18 layouts or 256 MB (`trim_if_full`; Rust only: the layer search allows more by the free memory, `set_cache_limit`); `new_probe()` per thread (two-entry front); `layout_verdict -> VerdictHandle` (`Open`/`Dead` point at statics, only `Analysed(Arc<Verdict>)` counts references; derefs to `Verdict`), `evaluate(&Verdict, &Room, h, use_distances)`, `no_way_out`, `write_layout` |
+| `stuck_detector::{StuckDetector, Probe, Verdict}` | `StuckDetector` | `Sync`; verdict cache = 64 mutexed shards of two generations (C# `ConcurrentDictionary`, dropped wholesale), 256 MB in all; layouts not asked for lately go first (solver/docs/055; Rust only: the layer search allows more by the free memory, `set_cache_limit` and `trim`); `new_probe()` per thread (two-entry front); `layout_verdict -> Verdict` (`Open`, `Dead`, `Shared(u32)`: the number of a distance map that layouts share, `Own(Arc<[u16]>)` if there was no room to share it), `evaluate(&Verdict, &Room, h, use_distances)`, `no_way_out`, `write_layout` |
 | `solver::{Solver, SolveOptions, SolveResult, PartialOrderMode}` | `Solver` (+`.Parallel`) | `Solver::new(&Arc<Level>, Option<LevelReduction>) -> Result`; `solve(&SolveOptions) -> SolveResult`; `memory_bytes`, `growth`, `layers`, `stuck_pruned/raised/active/first_prune_at`; options and result fields as C# (`snake_case`, `SolveOptions::default()` = C# defaults, struct update for `with`) |
 
 - **Counts are identical to C#** (expanded, generated, stored, f, answer), serial and
@@ -317,17 +317,17 @@ the dropped features. One module per command in `crates/ffsolve/src/commands/`.
 
 | command | notes |
 |---|---|
-| `solve`, `solve --all \| --levels-list` | records into results.csv unless `--no-record` (solver/docs/042) |
+| `solve`, `solve --all \| --levels-list` | records into ff1-results.csv unless `--no-record` (solver/docs/042) |
 | `solve <level> --layers [--bound N]` | Rust only: `layer_search` instead of A* (solver/docs/050). The default bound is one move less than the known solution; "no solution" then proves that one shortest and records it. Method `layers`; a stopped run is not recorded. `--table GB --forget`: a full table drops its oldest states (solver/docs/053). briefcase goes to `tutorial::solve`, and only this way (solver/docs/052) |
 | `solve <level> --corridor` | Rust only: A* on the level narrowed to a corridor around the best known solution (`--margin N`, `--corridor-from FILE.lua`, `--corridor-json PATH`; ff-search `corridor`, solver/docs/044). Never recorded; the answer is replayed on the original; no optimality claim for the level |
-| `improve <level>`, `improve <level> --deep` | window-results.csv rows exactly when C# writes them (plain: one per size unless `--no-window-record`, `--symbols`, `--atomic`; deep: one stride-0 row unless `--no-window-record`/`--no-record`); never results.csv. `--state` files and window ids are identical, so either tool resumes the other's |
+| `improve <level>`, `improve <level> --deep` | window-results.csv rows exactly when C# writes them (plain: one per size unless `--no-window-record`, `--symbols`, `--atomic`; deep: one stride-0 row unless `--no-window-record`/`--no-record`); never ff1-results.csv. `--state` files and window ids are identical, so either tool resumes the other's |
 | `ladder <level>` | `--log` CSV as C# |
 | `smooth <level> \| --all` | `--write` writes legacy/solution (and solver/solutions where it holds the level), same `.lua` bytes |
 | `trace <level>` | byte-identical JSON lines; random walks use `dotnet_random::DotNetRandom` (.NET's seeded `System.Random`, `Net5CompatSeedImpl`) |
 | `results`, `reduce`, `verify`, `info`, `bench`, `bench --suite` | as before; `results --rebuild` also rewrites both .xlsx workbooks |
 
 - Not ported: `solve --macro/--items/--layouts/--view*` (exit 2).
-- The .xlsx views (solver/docs/048): every save of results.csv or window-results.csv
+- The .xlsx views (solver/docs/048): every save of ff1-results.csv or window-results.csv
   rewrites its workbook, as C# does (`sheet_writer`, `results_workbook`, the sheets in
   `window_results`). The XML parts are C#'s text; the zip is Rust's own (deflate by
   `miniz_oxide`), so the file's bytes differ from C#'s. A workbook open in Excel is a

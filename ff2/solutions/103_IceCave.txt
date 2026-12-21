@@ -1,0 +1,7 @@
+room: 103 Ice Houses (IceCave)
+moves: 0
+stars: 0 of 2
+at least: 137
+search: 119049126 expanded, 147077670 stored, 40.0 s, 3465065216 bytes, growth 1.1451
+
+

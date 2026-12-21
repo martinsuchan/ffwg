@@ -3,7 +3,7 @@ using static FishFillets.Cli.SheetWriter;
 namespace FishFillets.Cli;
 
 /// <summary>
-/// Writes the results table as an Excel workbook beside results.csv: typed
+/// Writes the results table as an Excel workbook beside ff1-results.csv: typed
 /// cells (counts as numbers with thousands separators, seconds with one
 /// decimal, the recorded date as a real date), a bold header row that stays
 /// frozen while scrolling, an AutoFilter on every column for sorting and
@@ -30,11 +30,11 @@ namespace FishFillets.Cli;
 /// </summary>
 public static class ResultsWorkbook
 {
-    public static string PathFor(string docsDir) => Path.Combine(docsDir, "results.xlsx");
+    public static string PathFor(string docsDir) => Path.Combine(docsDir, "ff1-results.xlsx");
 
     private static readonly (string Name, Kind Kind)[] Columns =
     [
-        ("name", Kind.Text), ("branch", Kind.Text),
+        ("#", Kind.Integer), ("name", Kind.Text), ("branch", Kind.Text),
         ("best", Kind.Integer), ("bundled", Kind.Integer), ("our", Kind.Integer),
         ("width", Kind.Integer), ("height", Kind.Integer), ("items", Kind.Integer),
         ("proven", Kind.Text), ("bound", Kind.Integer), ("bound %", Kind.Percent),
@@ -90,6 +90,7 @@ public static class ResultsWorkbook
         LevelResult? r = row.Run;
         return
         [
+            Count(row.Number),
             row.Name,
             Text(row.Branch),
             Count(row.Best),

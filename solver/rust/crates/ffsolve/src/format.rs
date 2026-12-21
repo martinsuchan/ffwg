@@ -5,7 +5,7 @@
 //! The one real difference from Rust's `format!` is rounding at an exact tie:
 //! .NET (Core 3.0+) rounds the exact decimal value half away from zero
 //! (`2.5.ToString("F0") == "3"`, `0.125.ToString("F2") == "0.13"`), Rust rounds
-//! half to even (`"2"`, `"0.12"`). Outputs other tools read (results.csv,
+//! half to even (`"2"`, `"0.12"`). Outputs other tools read (ff1-results.csv,
 //! window-results.csv, `bench --out`) must be byte-identical, so every
 //! formatted float goes through [`fixed`] / [`number`].
 

@@ -122,7 +122,7 @@ pub(crate) fn smooth(corpus: &Corpus, args: &[String]) -> CommandResult {
         }
 
         if length < r.input_length {
-            outln!("  {level}: {} move(s) shorter - record it in results.csv", r.input_length - length);
+            outln!("  {level}: {} move(s) shorter - record it in ff1-results.csv", r.input_length - length);
         }
     }
 

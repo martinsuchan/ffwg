@@ -1,0 +1,7 @@
+room: 56 Temple Guards (SunkenTemples)
+moves: 84
+stars: 0 of 0
+at least: 84 (proven: no shorter solution with all stars)
+search: 6590704 expanded, 6590704 stored, 0.6 s, 123240669 bytes, growth 1.2394
+
+0RRRDRRDDLLRLLURRDRRRRRRRRRURDDDDDDDLDRRRRUUURUURRDLLLLLDDULLDRURRDDLLRRDRRDRDRRRDRDD

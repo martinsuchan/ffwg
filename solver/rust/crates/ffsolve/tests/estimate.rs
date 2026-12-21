@@ -1,5 +1,5 @@
 //! Port of `EstimateTests.cs`: the A* growth a run records and the time and
-//! memory estimates results.xlsx extrapolates from it (solver/docs/042), plus
+//! memory estimates ff1-results.xlsx extrapolates from it (solver/docs/042), plus
 //! the window optimiser's deep runs, which go to window-results only.
 //!
 //! `WindowResults_DeepRow_IsNotCoverage` checks both the CSV (both rows

@@ -252,7 +252,7 @@ IMPROVE
 INSPECT
   ffsolve-rs results [--unsolved]   what has been solved, and how close
                                     the bound got on what has not
-            [--rebuild]   refresh docs/results.csv, window-results.csv
+            [--rebuild]   refresh docs/ff1-results.csv, window-results.csv
                           and their .xlsx views from the corpus
             [--separator culture|comma|semicolon|tab]
                           rewrite it with that field separator; "culture"

@@ -29,7 +29,7 @@ rust/                      `ffsolve-rs`: 1:1 Rust port of Physics/Search/Cli, no
 levels/*.json              exported level geometry (generated, checked in); levels/images.json = live-view pictures
 scenarios/*.lvl            hand-written item scenarios: tests + `ffgame` (docs/039)
 solutions/                 solutions shorter than the archive's (legacy/solution/old)
-docs/                      milestone log, hall of fame, results.csv, window-results.csv
+docs/                      milestone log, hall of fame, ff1-results.csv, window-results.csv
 report/                    solver summary page (index.html cs, en.html; render-levels.py draws img/)
 ```
 
@@ -87,5 +87,8 @@ which counts the moves of the level's tutorial; any other search finds 219 moves
 - **Rust may diverge from the C# reference only deliberately.** A change that moves Rust's
   counts or outputs away from C# (shown by `ffsolve-rs bench --suite --compare
   rust/tests-data/csharp-bench-suite.csv`, C#'s counts at parity, or by a golden diff) gets a `solver/docs/` entry that says so. Both tools write
-  `docs/results.csv` and `window-results.csv` in the same format under the same lock file.
+  `docs/ff1-results.csv` and `window-results.csv` in the same format under the same lock file.
   Keep that format compatible as long as C# still writes them.
+- **Levels are referred to and ordered by their hall-of-fame number** (1–81,
+  fillets.sourceforge.net/halloffame.php): the order of `docs/worldfame.lua`, the `number` column
+  of the results. Keep new levels in `worldfame.lua` in that order.

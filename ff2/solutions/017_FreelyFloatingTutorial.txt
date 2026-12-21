@@ -1,0 +1,8 @@
+room: 17 Seaweed (FreelyFloatingTutorial)
+moves: 96
+stars: 0 of 0
+at least: 96 (proven: no shorter solution with all stars)
+search: 1686223 expanded, 1686223 stored, 0.3 s, 37127508 bytes, growth 1.1405
+
+0RRRURRRRDDDRUULURRRLLLLLLLUUURRRRRRRRLLLLLLLLLDLLDDDDDDDDR 1R 0RRR 1RRR 0RRRR 1RRRR 0RRRR 1DRRRR
+0R 1R 0R 1R 0DRR 1RRRRDRR

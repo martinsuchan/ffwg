@@ -1,0 +1,7 @@
+room: 65 Dangerous Ice (IceTutorial2)
+moves: 66
+stars: 0 of 0
+at least: 66 (proven: no shorter solution with all stars)
+search: 12016 expanded, 12016 stored, 0.0 s, 3237411 bytes, growth 1.2975
+
+1LLLLLLLLLDD 0LLDRRURDRDDLLDLDDRURRRRRRRRRRRR 1DD 0DD 1RRRRRRRRRR 0R 1R 0RURRRRRR

@@ -1,0 +1,7 @@
+room: 105 Sea Vent (DeepSeaVolcano)
+moves: 73
+stars: 2 of 2
+at least: 73 (proven: no shorter solution with all stars)
+search: 464533 expanded, 464533 stored, 0.1 s, 10864064 bytes, growth 1.1357
+
+0LLLLLUUULLRRRLULRRLURRLDDLDDDRUUUULUUULRDLLLLLLLLLLDLDLDDLDLDLDDRLLDLLLLL

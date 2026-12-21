@@ -175,7 +175,7 @@ static void PrintUsage()
                                    a rerun skips what it covers
                     [--resume]     start from --out if it holds a solution
                     [--no-window-record]  do not add the rounds to
-                                   docs/window-results.csv (and .xlsx); results.csv
+                                   docs/window-results.csv (and .xlsx); ff1-results.csv
                                    gets the run only if it shortened the solution
                     [--window-log FILE]  one line per window searched, to the
                                    console and appended to FILE as CSV: outcome,
@@ -205,7 +205,7 @@ static void PrintUsage()
         INSPECT
           ffsolve results [--unsolved]      what has been solved, and how close
                                             the bound got on what has not
-                    [--rebuild]   refresh docs/results.csv from the corpus
+                    [--rebuild]   refresh docs/ff1-results.csv from the corpus
                     [--separator culture|comma|semicolon|tab]
                                   rewrite it with that field separator; "culture"
                                   is the local Windows one, which is what Excel
@@ -675,7 +675,7 @@ static int Solve(Corpus corpus, string[] argv)
         $"f={result.DeepestF}, {result.Elapsed.TotalSeconds:F1} s");
     if (astar is not null && !result.Solved)
     {
-        // What results.xlsx extrapolates its estimates from (solver/docs/042).
+        // What ff1-results.xlsx extrapolates its estimates from (solver/docs/042).
         double growth = astar.Growth;
         Console.WriteLine(
             growth > 0
@@ -695,7 +695,7 @@ static int Solve(Corpus corpus, string[] argv)
             (layoutSolver.LastRejectReason is { } why ? $"; last reject: {why}" : ""));
     }
 
-    // results.csv records plain A* only (solver/docs/042): the other searches
+    // ff1-results.csv records plain A* only (solver/docs/042): the other searches
     // are finders whose bound is no proof, and their answers live elsewhere.
     if (!argv.Contains("--no-record"))
     {
@@ -705,7 +705,7 @@ static int Solve(Corpus corpus, string[] argv)
         }
         else
         {
-            Console.WriteLine($"not recorded: results.csv holds plain A* runs only (this was {method})");
+            Console.WriteLine($"not recorded: ff1-results.csv holds plain A* runs only (this was {method})");
         }
     }
 
@@ -1986,7 +1986,7 @@ static int Improve(Corpus corpus, string[] argv)
     }
 
     int saved2 = original - moves.Length;
-    // The window optimiser's results go to window-results.csv only; results.csv
+    // The window optimiser's results go to window-results.csv only; ff1-results.csv
     // holds plain A* runs (solver/docs/042).
 
     Console.WriteLine();
@@ -2117,7 +2117,7 @@ static int Smooth(Corpus corpus, string[] argv)
 
         if (r.Moves.Length < r.InputLength)
         {
-            Console.WriteLine($"  {level}: {r.InputLength - r.Moves.Length} move(s) shorter - record it in results.csv");
+            Console.WriteLine($"  {level}: {r.InputLength - r.Moves.Length} move(s) shorter - record it in ff1-results.csv");
         }
     }
 

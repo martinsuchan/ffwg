@@ -3,7 +3,7 @@ using System.Globalization;
 namespace FishFillets.Cli;
 
 /// <summary>
-/// The estimates behind results.xlsx's "time" and "memory" columns (solver/docs/042):
+/// The estimates behind ff1-results.xlsx's "time" and "memory" columns (solver/docs/042):
 /// what an unsolved level's A* would take to reach f = its shortest known
 /// solution, which is where it either proves that solution optimal or finds a
 /// shorter one.
@@ -43,7 +43,7 @@ public static class ResultsEstimate
     }
 
     /// <summary>
-    /// results.xlsx's "time": what A* took where it found a solution, else the
+    /// ff1-results.xlsx's "time": what A* took where it found a solution, else the
     /// estimate marked <c>~</c>, else blank.
     /// </summary>
     public static string? TimeCell(ResultsRow row) =>
@@ -52,7 +52,7 @@ public static class ResultsEstimate
         : null;
 
     /// <summary>
-    /// results.xlsx's "memory": what the solving run held (stored states × its
+    /// ff1-results.xlsx's "memory": what the solving run held (stored states × its
     /// bytes per state), else the estimate marked <c>~</c>, else blank. A solved
     /// run from before bytes per state was recorded has none.
     /// </summary>

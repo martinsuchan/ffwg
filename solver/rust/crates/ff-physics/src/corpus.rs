@@ -35,6 +35,7 @@ pub struct Corpus {
     script_dir: PathBuf,
     level_names: OnceLock<Vec<String>>,
     hall_of_fame: OnceLock<HashMap<String, (i32, String)>>,
+    hall_of_fame_numbers: OnceLock<HashMap<String, i32>>,
     world_map: OnceLock<HashMap<String, LevelPlace>>,
 }
 
@@ -54,6 +55,7 @@ impl Corpus {
             script_dir,
             level_names: OnceLock::new(),
             hall_of_fame: OnceLock::new(),
+            hall_of_fame_numbers: OnceLock::new(),
             world_map: OnceLock::new(),
         }
     }
@@ -211,6 +213,23 @@ impl Corpus {
             }
 
             best
+        })
+    }
+
+    /// The level numbers of the hall of fame (fillets.sourceforge.net/halloffame.php),
+    /// 1 to 81: the position of a level's first line in solver/docs/worldfame.lua,
+    /// which lists the levels in that order. The reference order of the levels.
+    pub fn hall_of_fame_numbers(&self) -> &HashMap<String, i32> {
+        self.hall_of_fame_numbers.get_or_init(|| {
+            let mut numbers = HashMap::new();
+            for args in lua_calls(&self.docs_dir.join("worldfame.lua"), "node_bestSolution") {
+                if let Some(name) = args.first() {
+                    let next = numbers.len() as i32 + 1;
+                    numbers.entry(name.clone()).or_insert(next);
+                }
+            }
+
+            numbers
         })
     }
 

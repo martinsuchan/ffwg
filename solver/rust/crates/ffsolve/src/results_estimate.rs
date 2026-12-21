@@ -1,4 +1,4 @@
-//! Port of `ResultsEstimate.cs`: the estimates behind results.xlsx's "time"
+//! Port of `ResultsEstimate.cs`: the estimates behind ff1-results.xlsx's "time"
 //! and "memory" columns (solver/docs/042) - what an unsolved level's A* would
 //! take to reach f = its shortest known solution.
 //!
@@ -9,7 +9,7 @@
 //! state`, time is `seconds x ratio`. Orders of magnitude, not schedules.
 //!
 //! [`ResultsWorkbook`](crate::results_workbook::ResultsWorkbook) writes them
-//! into results.xlsx.
+//! into ff1-results.xlsx.
 
 use crate::format::{cs_round, custom};
 use crate::results_file::ResultsRow;
@@ -47,7 +47,7 @@ impl ResultsEstimate {
         Some((run.seconds * ratio, run.stored as f64 * ratio * run.bytes_per_state))
     }
 
-    /// results.xlsx's "time": what A* took where it found a solution, else the
+    /// ff1-results.xlsx's "time": what A* took where it found a solution, else the
     /// estimate marked `~`, else `None`.
     pub fn time_cell(row: &ResultsRow) -> Option<String> {
         match &row.run {
@@ -56,7 +56,7 @@ impl ResultsEstimate {
         }
     }
 
-    /// results.xlsx's "memory": what the solving run held (stored states x its
+    /// ff1-results.xlsx's "memory": what the solving run held (stored states x its
     /// bytes per state), else the estimate marked `~`, else `None`. A solved
     /// run from before bytes per state was recorded has none.
     pub fn memory_cell(row: &ResultsRow) -> Option<String> {

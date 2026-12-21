@@ -1,6 +1,6 @@
-// Generated from solver/docs/results.csv (check run of 2026-12-09, music/steel/ufo/hanoi rerun in Rust 2026-12-10,
+// Generated from solver/docs/ff1-results.csv (check run of 2026-12-09, music/steel/ufo/hanoi rerun in Rust 2026-12-10,
 // music/steel/ufo/computer/cellar/bathroom/hanoi/corals/elevator1/labyrinth/cave/reactor/broom and all solved levels again
-// after the memory pass 2026-12-12; ufo/computer/labyrinth/hanoi/cellar/elevator1/elk/corals/bathroom/cabin2/broom/briefcase/reef layer by layer 2026-12-18/19; see solver/docs/041-043, 047, 050-053).
+// after the memory pass 2026-12-12; ufo/computer/labyrinth/hanoi/cellar/elevator1/elk/corals/bathroom/cabin2/broom/briefcase/reef/reactor layer by layer 2026-12-18/20; see solver/docs/041-043, 047, 050-054).
 // n level, b branch, k shortest known solution, lb proven lower bound, p proven optimal, hof original
 // hall-of-fame record, w/h room, i items, st stored states and gb their memory (GiB) when the run ended,
 // sec run time. Unsolved only: g growth per +1 of bound, em/et estimated memory (GiB) and time (min) to
@@ -51,7 +51,7 @@ window.LEVELS = [
   {"n":"crabshow","b":"City In the Deep","k":340,"lb":153,"p":false,"hof":340,"w":39,"h":32,"i":17,"st":432401749,"gb":16.79,"sec":511.1,"g":1.1515,"em":4800000000000.0,"et":2440000000000.0},
   {"n":"elevator2","b":"City In the Deep","k":455,"lb":148,"p":false,"hof":455,"w":34,"h":36,"i":7,"st":506123212,"gb":15.46,"sec":660.3,"g":1.0949,"em":18900000000000.0,"et":13500000000000.0},
   {"n":"atlantis","b":"City In the Deep","k":531,"lb":99,"p":false,"hof":531,"w":50,"h":35,"i":17,"st":306773734,"gb":13.74,"sec":350.8,"g":1.1977,"em":9.65e+34,"et":4.1e+34},
-  {"n":"reactor","b":"UFO","k":163,"lb":121,"p":false,"hof":163,"w":44,"h":30,"i":16,"st":917284810,"gb":20.25,"sec":447.6,"g":1.2159,"em":74500.0,"et":27400.0},
+  {"n":"reactor","b":"UFO","k":163,"lb":143,"p":false,"hof":163,"w":44,"h":30,"i":16,"st":4374203746,"gb":9.0,"sec":4069.2,"g":1.1267,"em":97.9,"et":737.7},
   {"n":"magnet","b":"UFO","k":408,"lb":169,"p":false,"hof":408,"w":35,"h":31,"i":7,"st":513538164,"gb":15.5,"sec":570.3,"g":1.0321,"em":29500.0,"et":18100.0},
   {"n":"engine","b":"UFO","k":256,"lb":109,"p":false,"hof":256,"w":41,"h":27,"i":12,"st":459428676,"gb":16.34,"sec":600.1,"g":1.111,"em":85800000.0,"et":52500000.0},
   {"n":"steel","b":"UFO","k":185,"lb":185,"p":true,"hof":185,"w":42,"h":25,"i":23,"st":612097287,"gb":14.14,"sec":472.7},

@@ -35,7 +35,7 @@ const TOLERANCE: f64 = 1.05;
 
 const SLACK: i64 = 20;
 
-/// Corpus levels A* proves optimal in a few seconds each (see results.csv).
+/// Corpus levels A* proves optimal in a few seconds each (see ff1-results.csv).
 const CORPUS_LEVELS: [&str; 6] = ["start", "wc", "noground", "submarine", "cannons", "wreck"];
 
 #[derive(Clone, Debug)]

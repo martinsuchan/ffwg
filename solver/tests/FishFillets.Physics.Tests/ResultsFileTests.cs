@@ -4,7 +4,7 @@ using FishFillets.Physics;
 namespace FishFillets.Physics.Tests;
 
 /// <summary>
-/// The results table (solver/docs/results.csv) accumulates weeks of search, and
+/// The results table (solver/docs/ff1-results.csv) accumulates weeks of search, and
 /// nothing else in the project can reconstruct it. These tests cover the two ways
 /// that record could quietly rot: a write that mangles a field, and a merge that
 /// throws away a better result.
@@ -75,7 +75,7 @@ public sealed class ResultsFileTests
     }
 
     /// <summary>
-    /// Every save also writes results.xlsx: official levels only, typed cells,
+    /// Every save also writes ff1-results.xlsx: official levels only, typed cells,
     /// a frozen header, an AutoFilter, a green "our" where we hold the best
     /// known solution (and a green "bundled" where the game's own already is), and the same bytes for the same table (so a committed
     /// copy only changes with the results).
@@ -92,8 +92,8 @@ public sealed class ResultsFileTests
 
         var rows = new List<ResultsRow>
         {
-            new() { Name = "record", Branch = "Fish House", Best = 170, Bundled = 175, Run = Run(163), Order = 1 },
-            new() { Name = "behind", Branch = "Fish House", Best = 100, Bundled = 100, Run = Run(110), Order = 2 },
+            new() { Number = 1, Name = "record", Branch = "Fish House", Best = 170, Bundled = 175, Run = Run(163), Order = 1 },
+            new() { Number = 2, Name = "behind", Branch = "Fish House", Best = 100, Bundled = 100, Run = Run(110), Order = 2 },
             new() { Name = "record-simple", Best = 170, Run = Run(163), Order = 1, IsDerived = true },
             new() { Name = "hand-made", Run = Run(12), Order = int.MaxValue },
         };
@@ -118,37 +118,40 @@ public sealed class ResultsFileTests
         Assert.AreEqual("frozen", (string?)pane.Attribute("state"));
         Assert.AreEqual("1", (string?)pane.Attribute("ySplit"));
         // Header + the two official levels; the simplified copy and the custom room are left out.
-        Assert.AreEqual("A1:Q3", (string?)sheet.Descendants(ns + "autoFilter").Single().Attribute("ref"));
+        Assert.AreEqual("A1:R3", (string?)sheet.Descendants(ns + "autoFilter").Single().Attribute("ref"));
 
         var cells = sheet.Descendants(ns + "c").ToDictionary(c => (string)c.Attribute("r")!);
-        string[] header = Enumerable.Range(0, 17).Select(i => cells[$"{(char)('A' + i)}1"].Value).ToArray();
+        string[] header = Enumerable.Range(0, 18).Select(i => cells[$"{(char)('A' + i)}1"].Value).ToArray();
         CollectionAssert.AreEqual(
-            new[] { "name", "branch", "best", "bundled", "our", "width", "height", "items", "proven", "bound",
+            new[] { "#", "name", "branch", "best", "bundled", "our", "width", "height", "items", "proven", "bound",
                     "bound %", "expanded", "stored", "time", "memory", "status", "recorded" },
             header);
 
-        Assert.AreEqual("record", cells["A2"].Value);
-        Assert.AreEqual("behind", cells["A3"].Value);
+        // Numbered as in the hall of fame.
+        Assert.AreEqual("1", (string?)cells["A2"].Element(ns + "v"));
+        Assert.AreEqual("2", (string?)cells["A3"].Element(ns + "v"));
+        Assert.AreEqual("record", cells["B2"].Value);
+        Assert.AreEqual("behind", cells["B3"].Value);
         // Counts are numbers (no t= attribute) in the thousands-separator style.
-        Assert.AreEqual("22581029", (string?)cells["L2"].Element(ns + "v"));
-        Assert.IsNull(cells["L2"].Attribute("t"));
-        Assert.AreEqual("2", (string?)cells["L2"].Attribute("s"));
-        Assert.AreEqual("1.8 min", cells["N2"].Value);
-        Assert.AreEqual("7", (string?)cells["N2"].Attribute("s"), "a proven level's time is green");
+        Assert.AreEqual("22581029", (string?)cells["M2"].Element(ns + "v"));
+        Assert.IsNull(cells["M2"].Attribute("t"));
+        Assert.AreEqual("2", (string?)cells["M2"].Attribute("s"));
+        Assert.AreEqual("1.8 min", cells["O2"].Value);
+        Assert.AreEqual("7", (string?)cells["O2"].Attribute("s"), "a proven level's time is green");
         // 2026-08-15 as an Excel date serial.
-        Assert.AreEqual("46249", (string?)cells["Q2"].Element(ns + "v"));
-        Assert.AreEqual("solved & <checked>", cells["P2"].Value);
+        Assert.AreEqual("46249", (string?)cells["R2"].Element(ns + "v"));
+        Assert.AreEqual("solved & <checked>", cells["Q2"].Value);
         // The bound as a share of the shortest known solution, in the percent style:
         // 163 of our 163 (shorter than the record 170); 110 of the record 100.
-        Assert.AreEqual("1", (string?)cells["K2"].Element(ns + "v"));
-        Assert.AreEqual("1.1", (string?)cells["K3"].Element(ns + "v"));
-        Assert.AreEqual("6", (string?)cells["K2"].Attribute("s"));
+        Assert.AreEqual("1", (string?)cells["L2"].Element(ns + "v"));
+        Assert.AreEqual("1.1", (string?)cells["L3"].Element(ns + "v"));
+        Assert.AreEqual("6", (string?)cells["L2"].Attribute("s"));
         // Green where our 163 beats the record 170; plain where 110 trails 100.
-        Assert.AreEqual("5", (string?)cells["E2"].Attribute("s"));
-        Assert.AreEqual("2", (string?)cells["E3"].Attribute("s"));
+        Assert.AreEqual("5", (string?)cells["F2"].Attribute("s"));
+        Assert.AreEqual("2", (string?)cells["F3"].Attribute("s"));
         // The same for the bundled solution: 175 trails the record 170, 100 equals the record 100.
-        Assert.AreEqual("2", (string?)cells["D2"].Attribute("s"));
-        Assert.AreEqual("5", (string?)cells["D3"].Attribute("s"));
+        Assert.AreEqual("2", (string?)cells["E2"].Attribute("s"));
+        Assert.AreEqual("5", (string?)cells["E3"].Attribute("s"));
     }
 
     [TestMethod]
@@ -313,5 +316,20 @@ public sealed class ResultsFileTests
         Assert.AreEqual("Fish House", map["start"].Branch);
         Assert.AreEqual(0, map["start"].Order, "start is the first node in worldmap.lua");
         Assert.AreEqual("Ship Wrecks", map["wreck"].Branch);
+    }
+
+    /// <summary>
+    /// The level numbers of the hall of fame, which order the table: the original
+    /// game's 70 levels, then the ones added by players.
+    /// </summary>
+    [TestMethod]
+    public void LevelsAreNumberedAsInTheHallOfFame()
+    {
+        IReadOnlyDictionary<string, int> numbers = TestCorpus.Instance.HallOfFameNumbers;
+        Assert.AreEqual(81, numbers.Count);
+        foreach ((string name, int number) in new[] { ("start", 1), ("wc", 8), ("submarine", 9), ("floppy", 70), ("hanoi", 71), ("redhat", 81) })
+        {
+            Assert.AreEqual(number, numbers[name], name);
+        }
     }
 }

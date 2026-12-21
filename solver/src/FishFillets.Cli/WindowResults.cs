@@ -36,7 +36,7 @@ public sealed record WindowRound(
 
 /// <summary>
 /// solver/docs/window-results.csv and its workbook: what the window optimiser
-/// has done on each level, kept apart from results.csv, which records solutions
+/// has done on each level, kept apart from ff1-results.csv, which records solutions
 /// and A* bounds. The CSV is the record and the xlsx is a view of it, as for
 /// results. The workbook has a "levels" sheet, how far each level has got, and
 /// a "rounds" sheet, every round.
@@ -134,7 +134,7 @@ public static class WindowResults
                 r.Note.Replace(';', ','), r.Recorded)).Append('\n');
         }
 
-        // With a BOM, as results.csv, so Excel opens it as UTF-8.
+        // With a BOM, as ff1-results.csv, so Excel opens it as UTF-8.
         File.WriteAllText(CsvPath(docsDir), csv.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         return SheetWriter.TryWrite(XlsxPath(docsDir), [LevelsTable(facts, rows), RoundsTable(rows)]);
     }

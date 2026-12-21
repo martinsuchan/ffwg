@@ -1,0 +1,7 @@
+room: 11 Meet Virgil (CrabTutorial1)
+moves: 59
+stars: 0 of 0
+at least: 59 (proven: no shorter solution with all stars)
+search: 149 expanded, 149 stored, 0.0 s, 2680433 bytes, growth 0.0000
+
+0LLLLLLLLLLLLRRRRRRRRRRRRRRRRRLLLLLLLLLLLLLRRRRRRRRRRRRRRRRR

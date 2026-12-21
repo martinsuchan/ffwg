@@ -1,0 +1,7 @@
+room: 80 Get the Aliens (GetTheAlienDNA)
+moves: 0
+stars: 0 of 2
+at least: 83
+search: 75693208 expanded, 94657209 stored, 40.0 s, 2032573632 bytes, growth 1.1327
+
+

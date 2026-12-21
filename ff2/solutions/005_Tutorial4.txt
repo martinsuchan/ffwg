@@ -1,0 +1,7 @@
+room: 5 Out of the Fischwagen (Tutorial4)
+moves: 60
+stars: 0 of 0
+at least: 60 (proven: no shorter solution with all stars)
+search: 114670 expanded, 114670 stored, 0.0 s, 4504577 bytes, growth 1.3272
+
+0RRRR 1D 0RDDDLUUUU 1RRRURRRRRRD 0UU 1L 0LURRRRRRR 1R 0R 1RRR 0R 1RRRR 0D 1RRRR 0RRRRRRRR

@@ -13,7 +13,7 @@ namespace FishFillets.Search;
 /// 4 bytes of bucket and the key, every array doubled by copying - so on top of
 /// ~130 bytes a state, each doubling briefly needed the old and the new array at
 /// once. On long runs those copies are where searches died: every run in
-/// results.csv that hit its time limit near 2^24 or 2^25 stored states had
+/// ff1-results.csv that hit its time limit near 2^24 or 2^25 stored states had
 /// spent most of its budget stalled in a resize (society: 24.8 M expansions in
 /// both a 360 s and a 900 s run).</para>
 ///

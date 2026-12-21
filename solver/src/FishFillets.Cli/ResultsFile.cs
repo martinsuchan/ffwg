@@ -45,7 +45,7 @@ public sealed class LevelResult
     /// A* only, unsolved runs: the factor the expansion count grew by per +1 of
     /// the bound near the end of the run (<see cref="FishFillets.Search.GrowthEstimate"/>,
     /// solver/docs/042); 0 when unknown. With <see cref="BytesPerState"/> it is
-    /// what results.xlsx extrapolates its time and memory estimates from.
+    /// what ff1-results.xlsx extrapolates its time and memory estimates from.
     /// </summary>
     public double Growth { get; set; }
 
@@ -63,6 +63,12 @@ public sealed class LevelResult
 /// </summary>
 public sealed class ResultsRow
 {
+    /// <summary>
+    /// The level's number in the hall of fame (1 to 81), 0 for a simplified copy
+    /// or a level the hall of fame does not list.
+    /// </summary>
+    public int Number { get; set; }
+
     public string Name { get; set; } = "";
 
     /// <summary>
@@ -92,7 +98,10 @@ public sealed class ResultsRow
 
     public LevelResult? Run { get; set; }
 
-    /// <summary>Sort key: play order, with a simplified level following its source.</summary>
+    /// <summary>
+    /// Sort key: the hall of fame's number, with a simplified level following its
+    /// source; levels it does not list follow in world-map order.
+    /// </summary>
     public int Order { get; set; }
 
     public bool IsDerived { get; set; }
@@ -100,7 +109,7 @@ public sealed class ResultsRow
 
 /// <summary>
 /// The running record of what the solver has achieved, kept at
-/// solver/docs/results.csv and updated by the solver itself rather than by hand,
+/// solver/docs/ff1-results.csv and updated by the solver itself rather than by hand,
 /// so it cannot drift from reality the way a table in a prose document does.
 ///
 /// CSV rather than JSON because the interesting use is comparison - our length
@@ -118,12 +127,12 @@ public static class ResultsFile
 {
     private static readonly string[] Header =
     [
-        "name", "derivedFrom", "branch", "best", "bestAuthor", "bundled", "our", "width", "height", "items",
+        "number", "name", "derivedFrom", "branch", "best", "bestAuthor", "bundled", "our", "width", "height", "items",
         "proven", "method", "source", "bound", "expanded", "stored", "seconds", "status", "recorded",
         "growth", "bytesPerState",
     ];
 
-    public static string PathFor(string docsDir) => Path.Combine(docsDir, "results.csv");
+    public static string PathFor(string docsDir) => Path.Combine(docsDir, "ff1-results.csv");
 
     /// <summary>
     /// The separators a results file may use. Anything else Windows might report
@@ -359,7 +368,7 @@ public static class ResultsFile
                 $"while they are open). The new table has been left at {temporary}.", ex);
         }
 
-        // The formatted view of the same table (results.xlsx). Only after the
+        // The formatted view of the same table (ff1-results.xlsx). Only after the
         // CSV is safely written, and never fatal: the CSV is the record.
         if (ResultsWorkbook.TryWrite(ResultsWorkbook.PathFor(corpus.DocsDir), rows) is { } warning)
         {
@@ -369,8 +378,8 @@ public static class ResultsFile
 
     /// <summary>
     /// Builds the full table: every level we have, whether or not it has been
-    /// searched, in play order with a simplified level directly after the level
-    /// it came from.
+    /// searched, in the hall of fame's order with a simplified level directly after
+    /// the level it came from.
     /// </summary>
     public static List<ResultsRow> Rows(Corpus corpus, Dictionary<string, LevelResult> runs)
     {
@@ -393,9 +402,11 @@ public static class ResultsFile
             string basis = facts.SourceLevel ?? name;
             corpus.HallOfFame.TryGetValue(basis, out (int Steps, string Author) fame);
             corpus.WorldMap.TryGetValue(basis, out LevelPlace place);
+            bool numbered = corpus.HallOfFameNumbers.TryGetValue(basis, out int number);
 
             rows.Add(new ResultsRow
             {
+                Number = facts.SourceLevel is null ? number : 0,
                 Name = name,
                 DerivedFrom = facts.SourceLevel ?? "",
                 // A level absent from the map leaves LevelPlace at its default,
@@ -410,9 +421,10 @@ public static class ResultsFile
                 Height = facts.Height,
                 Items = facts.Items,
                 Run = runs.GetValueOrDefault(name),
-                // Levels missing from the map (a hand-made room, say) sort last
-                // rather than first, where they would push the real game aside.
-                Order = corpus.WorldMap.ContainsKey(basis) ? place.Order : int.MaxValue,
+                // Then levels only on the map; levels missing from both (a
+                // hand-made room, say) sort last rather than first, where they
+                // would push the real game aside.
+                Order = numbered ? number : corpus.WorldMap.ContainsKey(basis) ? 1000 + place.Order : int.MaxValue,
                 IsDerived = facts.SourceLevel is not null,
             });
         }
@@ -445,7 +457,7 @@ public static class ResultsFile
         // (a simplified copy, say). Keeping the shorter answer is then both the
         // useful choice and the honest one.
         // An equal result that measured its memory replaces one from before
-        // bytes per state was recorded, so results.xlsx can show what it took.
+        // bytes per state was recorded, so ff1-results.xlsx can show what it took.
         bool better = run.Moves > 0
                       && (existing.Moves == 0
                           || run.Moves < existing.Moves
@@ -463,7 +475,7 @@ public static class ResultsFile
                  || (run.Bound == existing.Bound && existing.Moves == 0 && run.Growth > 0 && existing.Growth <= 0))
         {
             // The same bound from a run that measured its growth is the more
-            // informative attempt: it is what results.xlsx estimates from.
+            // informative attempt: it is what ff1-results.xlsx estimates from.
             existing.Bound = run.Bound;
             if (existing.Moves == 0)
             {
@@ -501,6 +513,7 @@ public static class ResultsFile
         NumberFormatInfo numbers = NumberFormat(separator);
         string[] fields =
         [
+            Number(row.Number),
             row.Name,
             row.DerivedFrom,
             row.Branch,

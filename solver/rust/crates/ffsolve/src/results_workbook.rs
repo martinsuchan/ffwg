@@ -1,10 +1,11 @@
 //! Port of `ResultsWorkbook.cs`: the results table as an Excel workbook beside
-//! results.csv. Typed cells (counts as numbers with thousands separators, the
+//! ff1-results.csv. Typed cells (counts as numbers with thousands separators, the
 //! recorded date as a real date), a bold header row that stays frozen while
 //! scrolling, an AutoFilter on every column, and column widths fitted to the
 //! content.
 //!
-//! Official levels only, those on the world map: hand-simplified copies and
+//! Official levels only, those on the world map, numbered as in the hall of
+//! fame ("#"): hand-simplified copies and
 //! custom rooms stay in the CSV. An "our" cell is green where we hold the best
 //! known solution (as short as the hall of fame's or shorter), a "bundled"
 //! cell where the archive's solution already is. "bound %" is the proven
@@ -25,6 +26,7 @@ use crate::sheet_writer::{self, Kind, Table, Value, date_serial};
 pub struct ResultsWorkbook;
 
 const COLUMNS: &[(&str, Kind)] = &[
+    ("#", Kind::Integer),
     ("name", Kind::Text),
     ("branch", Kind::Text),
     ("best", Kind::Integer),
@@ -44,14 +46,14 @@ const COLUMNS: &[(&str, Kind)] = &[
     ("recorded", Kind::Date),
 ];
 
-const BUNDLED_COLUMN: usize = 3;
-const OUR_COLUMN: usize = 4;
-const TIME_COLUMN: usize = 13;
-const MEMORY_COLUMN: usize = 14;
+const BUNDLED_COLUMN: usize = 4;
+const OUR_COLUMN: usize = 5;
+const TIME_COLUMN: usize = 14;
+const MEMORY_COLUMN: usize = 15;
 
 impl ResultsWorkbook {
     pub fn path_for(docs_dir: &Path) -> PathBuf {
-        docs_dir.join("results.xlsx")
+        docs_dir.join("ff1-results.xlsx")
     }
 
     /// Writes the workbook atomically. Never fails: a copy left open in Excel
@@ -102,6 +104,7 @@ fn table(all_rows: &[ResultsRow]) -> Table<'_> {
 fn values(row: &ResultsRow) -> Vec<Option<Value>> {
     let r = row.run.as_ref();
     vec![
+        count(row.number),
         Some(row.name.as_str().into()),
         text(&row.branch),
         count(row.best),

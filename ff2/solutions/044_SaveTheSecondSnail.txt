@@ -1,0 +1,9 @@
+room: 44 Rescue the Other Snail (SaveTheSecondSnail)
+moves: 116
+stars: 0 of 0
+at least: 116 (proven: no shorter solution with all stars)
+search: 6940063 expanded, 6940063 stored, 1.1 s, 159471616 bytes, growth 1.0348
+
+1RRRRRR 0LLUL 1RR 0RD 1LLLLLL 0R 1L 0R 1L 0DDDDLLR 1R 0RLL 1R 0LL 1L 0L 1R 0LLL 1R 0LR 1L 0LLL 1L
+0UUL 1L 0LLU 1LLL 0U 1L 0RDRDRDDLLLLULL 1R 0RU 1L 0U 1L 0D 1RR 0RRRRLLU 1L 0ULUUR 1R 0RRR 1LRR 0R
+1R 0U 1RRRR 0DR

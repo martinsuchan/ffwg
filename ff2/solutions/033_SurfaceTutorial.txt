@@ -1,0 +1,8 @@
+room: 33 The Surface (SurfaceTutorial)
+moves: 64
+stars: 0 of 0
+at least: 64 (proven: no shorter solution with all stars)
+search: 61057 expanded, 61057 stored, 0.0 s, 3706932 bytes, growth 1.2269
+
+0RRR 1U 0DD 1R 0DRUUR 1R 0R 1R 0R 1R 0R 1R 0R 1R 0R 1R 0R 1R 0R 1R 0D 1R 0DD 1R 0UUR 1LD 0UU
+1RRRRRRRRR 0LLLLLLLLLLLLLLLL

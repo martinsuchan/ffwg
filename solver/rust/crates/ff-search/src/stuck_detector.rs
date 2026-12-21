@@ -22,20 +22,22 @@
 //! # Deviations from C#
 //!
 //! - C#'s `ConcurrentDictionary<byte[], Verdict>` (with a span alternate
-//!   lookup) is a fixed set of [`SHARDS`] `Mutex<HashMap<Box<[u8]>, VerdictHandle>>`,
-//!   picked by the layout's hash. A miss is analysed outside the lock and
-//!   inserted only if still absent, as C#'s `TryAdd` (the counters count only
-//!   what was added).
-//! - Verdicts are [`VerdictHandle`]s: `Open` and `Dead` are plain values
-//!   (static verdicts), only an analysed verdict with distance maps is an
-//!   `Arc<Verdict>`. Twelve workers cloning one shared `Arc` for the common
-//!   open layout fought over its reference count (solver/docs/045).
+//!   lookup) is a fixed set of [`SHARDS`] mutexes, picked by the layout's hash. A
+//!   miss is analysed outside the lock and inserted only if still absent, as C#'s
+//!   `TryAdd`.
+//! - Layouts with the same things stuck share one distance map (solver/docs/055):
+//!   steel's 433 thousand maps are 1,215 different ones. A map has an entry only where
+//!   the fish fits among the walls.
+//! - A layout remembers the number of its map, not an `Arc`: workers cloning one shared
+//!   `Arc` fight over its reference count (solver/docs/045).
+//! - C# drops the cache as a whole when it is full. Here each shard has two generations,
+//!   and the layouts not asked for since the last change of generation go.
 //! - `AnalysisTime` sums [`Instant`] durations (C# `Stopwatch` ticks).
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use ff_physics::{GoalKind, Level, Room};
@@ -45,12 +47,16 @@ use crate::level_reduction::LevelReduction;
 use crate::state_store::StateStore;
 use crate::stuck_analysis::{ShapeTables, StuckAnalysis};
 
-/// Layouts kept before the cache is dropped wholesale, per [`CACHE_BYTE_LIMIT`] allowed.
-const CACHE_LIMIT: i64 = 1 << 18;
-
-/// Distance-map bytes kept before the cache is dropped wholesale, unless
-/// [`StuckDetector::set_cache_limit`] allows more.
+/// Bytes the cache may take, unless [`StuckDetector::set_cache_limit`] allows more.
 pub const CACHE_BYTE_LIMIT: i64 = 256 << 20;
+
+/// What a layout takes besides its key: the key's pointer, the verdict, its part of the
+/// hash table's free slots, and what the allocator adds.
+const ENTRY_BYTES: i64 = 80;
+
+/// Shared maps are never dropped, so they get at most half of the cache, and no more than
+/// this. Layouts with a map that came too late keep it themselves.
+const MOST_MAP_BYTES: i64 = 512 << 20;
 
 /// Lock shards of the shared verdict cache (a power of two).
 pub const SHARDS: usize = 64;
@@ -58,10 +64,9 @@ pub const SHARDS: usize = 64;
 /// A distance map's "cannot get out from here".
 pub const UNREACHABLE: u16 = u16::MAX;
 
-/// Per unit, a distance map or `None` (see [`Verdict::distance`]).
-pub type DistanceMaps = Box<[Option<Box<[u16]>>]>;
-
-type Shard = HashMap<Box<[u8]>, VerdictHandle, BuildHasherDefault<LayoutHasher>>;
+/// Moves out of the room from each (place, facing), for one fish after the other
+/// ([`UnitReach::entry`]), with something stuck as wall. [`UNREACHABLE`]: never.
+type DistanceMap = [u16];
 
 /// The shared, thread-safe stuck-item rule for one level and one mobile set.
 /// `Sync`: worker threads share it by reference, each with its own [`Probe`].
@@ -82,8 +87,7 @@ pub struct StuckDetector {
     layout_size: usize,
 
     shards: Box<[Mutex<Shard>]>,
-    cached: AtomicI64,
-    cached_bytes: AtomicI64,
+    maps: SharedMaps,
     byte_limit: AtomicI64,
     analyses: AtomicI64,
     analysis_nanos: AtomicI64,
@@ -107,8 +111,15 @@ impl StuckDetector {
         let goal_out_items: Vec<usize> =
             mobile.iter().copied().filter(|&m| !is_fish(m) && level.models[m].goal == GoalKind::Out).collect();
 
+        let mut entries = 0;
         let reach = (0..unit_model.len())
-            .map(|u| if unit_must_leave[u] { Some(UnitReach::build(level, &walls, unit_model[u])) } else { None })
+            .map(|u| {
+                unit_must_leave[u].then(|| {
+                    let reach = UnitReach::build(level, &walls, unit_model[u], entries);
+                    entries += reach.places.len() * 2;
+                    reach
+                })
+            })
             .collect();
 
         // Models that can never move stand where the level put them in every
@@ -141,8 +152,7 @@ impl StuckDetector {
             canonical: false,
             layout_size,
             shards,
-            cached: AtomicI64::new(0),
-            cached_bytes: AtomicI64::new(0),
+            maps: SharedMaps::new(),
             byte_limit: AtomicI64::new(CACHE_BYTE_LIMIT),
             analyses: AtomicI64::new(0),
             analysis_nanos: AtomicI64::new(0),
@@ -180,44 +190,52 @@ impl StuckDetector {
         Probe::new(self.layout_size)
     }
 
-    /// Drops the cache once it is full. Call only while no other thread is using the detector.
-    pub fn trim_if_full(&self) {
-        if self.is_full() {
-            self.drop_all();
-        }
-    }
-
-    /// Whether [`trim_if_full`](Self::trim_if_full) would drop the cache.
-    pub fn is_full(&self) -> bool {
-        let limit = self.byte_limit.load(Ordering::Relaxed);
-        self.cached.load(Ordering::Relaxed) >= limit / (CACHE_BYTE_LIMIT / CACHE_LIMIT)
-            || self.cached_bytes.load(Ordering::Relaxed) >= limit
-    }
-
-    /// Distance-map bytes the cache may hold from now on. It changes the speed only: a
-    /// verdict that was dropped is worked out again.
+    /// Bytes the cache may hold from now on, once something is added to it or
+    /// [`trim`](Self::trim) is called. It changes the speed only: a verdict that was
+    /// dropped is worked out again.
     pub fn set_cache_limit(&self, bytes: i64) {
         self.byte_limit.store(bytes, Ordering::Relaxed);
     }
 
-    /// Distance-map bytes the cache holds.
-    pub fn cached_bytes(&self) -> i64 {
-        self.cached_bytes.load(Ordering::Relaxed)
+    /// Drops the layouts not asked for lately until the rest keeps to the limit.
+    pub fn trim(&self) {
+        let generation = self.generation_bytes();
+        for shard in self.shards.iter() {
+            let mut shard = lock(shard);
+            while shard.young.bytes + shard.old.bytes > 2 * generation {
+                shard.age();
+            }
+        }
     }
 
+    /// Bytes the cache holds.
+    pub fn cached_bytes(&self) -> i64 {
+        let layouts = |shard: &Mutex<Shard>| {
+            let shard = lock(shard);
+            shard.young.bytes + shard.old.bytes
+        };
+        self.maps.bytes() + self.shards.iter().map(layouts).sum::<i64>()
+    }
+
+    /// Distance maps that layouts share, so far.
+    pub fn shared_maps(&self) -> usize {
+        self.maps.len()
+    }
+
+    /// Forgets all layouts. The shared maps stay: they depend on the level alone.
     pub fn clear(&self) {
-        self.drop_all();
+        for shard in self.shards.iter() {
+            *lock(shard) = Shard::default();
+        }
+
         self.analyses.store(0, Ordering::Relaxed);
         self.analysis_nanos.store(0, Ordering::Relaxed);
     }
 
-    fn drop_all(&self) {
-        for shard in self.shards.iter() {
-            lock(shard).clear();
-        }
-
-        self.cached.store(0, Ordering::Relaxed);
-        self.cached_bytes.store(0, Ordering::Relaxed);
+    /// What one generation of one shard may take.
+    fn generation_bytes(&self) -> i64 {
+        let limit = self.byte_limit.load(Ordering::Relaxed);
+        (limit - self.maps.bytes()).max(0) / (2 * SHARDS as i64)
     }
 
     /// Whether the state in `room`, whose state key is `key`, can no longer be
@@ -232,7 +250,7 @@ impl StuckDetector {
     /// [`evaluate`](Self::evaluate) for states sharing that layout - the
     /// children an expansion produces by fast-path moves, which change nothing
     /// but the fish.
-    pub fn layout_verdict(&self, room: &Room, key: &[u8], probe: &mut Probe) -> VerdictHandle {
+    pub fn layout_verdict(&self, room: &Room, key: &[u8], probe: &mut Probe) -> Verdict {
         self.verdict_for(room, key, probe)
     }
 
@@ -241,12 +259,11 @@ impl StuckDetector {
     /// with everything stuck counted as wall (docs/021). `use_distances` false
     /// keeps only the dead-end half: the result is then -1 or `h`.
     pub fn evaluate(&self, verdict: &Verdict, room: &Room, h: i32, use_distances: bool) -> i32 {
-        if verdict.layout_dead {
-            return -1;
-        }
-
-        let Some(distance) = &verdict.distance else {
-            return h;
+        let map = match verdict {
+            Verdict::Open => return h,
+            Verdict::Dead => return -1,
+            Verdict::Shared(map) => self.maps.get(*map),
+            Verdict::Own(map) => map,
         };
 
         let w = self.level.width;
@@ -256,11 +273,7 @@ impl StuckDetector {
             // Only a fish that has to leave can be stranded, and only it counts
             // toward the estimate. On the world-final levels both fish are
             // goal_alive and a walled-in fish is fine (C7).
-            if !self.unit_must_leave[u] {
-                continue;
-            }
-
-            let Some(map) = &distance[u] else { continue };
+            let Some(reach) = &self.reach[u] else { continue };
             let s = room.state(self.unit_model[u]);
             let (x, y) = (s.x as i32, s.y as i32);
             if s.is_out || !s.is_alive || (x as u32) >= (w as u32) || (y as u32) >= (height as u32) {
@@ -268,7 +281,7 @@ impl StuckDetector {
                 continue;
             }
 
-            let d = map[(((y * w) + x) * 2 + if s.is_left { 0 } else { 1 }) as usize];
+            let d = reach.entry(y * w + x, s.is_left).map_or(UNREACHABLE, |e| map[e]);
             if d == UNREACHABLE {
                 return -1;
             }
@@ -281,7 +294,7 @@ impl StuckDetector {
         if use_distances { h.max(fish_total) } else { h }
     }
 
-    fn verdict_for(&self, room: &Room, key: &[u8], probe: &mut Probe) -> VerdictHandle {
+    fn verdict_for(&self, room: &Room, key: &[u8], probe: &mut Probe) -> Verdict {
         // Most moves are a fish swimming, which leaves the items exactly where
         // they were: siblings of one expansion nearly all share their parent's
         // layout, and a push child sits between them. Two entries catch both.
@@ -302,11 +315,11 @@ impl StuckDetector {
     }
 
     /// The shared cache's verdict for `layout`, analysing it on a miss.
-    fn shared(&self, room: &Room, layout: &[u8]) -> VerdictHandle {
+    fn shared(&self, room: &Room, layout: &[u8]) -> Verdict {
         // Bits 16+ pick the shard; the map's own hasher uses the low bits.
         let shard = &self.shards[(StateStore::hash(layout) >> 16) as usize & (SHARDS - 1)];
-        if let Some(verdict) = lock(shard).get(layout) {
-            return verdict.clone();
+        if let Some(verdict) = lock(shard).find(layout) {
+            return verdict;
         }
 
         let started = Instant::now();
@@ -314,13 +327,9 @@ impl StuckDetector {
         self.analysis_nanos.fetch_add(started.elapsed().as_nanos() as i64, Ordering::Relaxed);
         self.analyses.fetch_add(1, Ordering::Relaxed);
 
-        let mut map = lock(shard);
-        if !map.contains_key(layout) {
-            map.insert(layout.into(), verdict.clone());
-            self.cached.fetch_add(1, Ordering::Relaxed);
-            self.cached_bytes.fetch_add(verdict.bytes, Ordering::Relaxed);
-        }
-
+        let generation = self.generation_bytes();
+        // Freed only after the lock is.
+        let _dropped = lock(shard).add(layout, &verdict, generation);
         verdict
     }
 
@@ -381,13 +390,13 @@ impl StuckDetector {
         }
     }
 
-    fn analyse(&self, room: &Room) -> VerdictHandle {
+    fn analyse(&self, room: &Room) -> Verdict {
         let level = &*self.level;
         let (mobile, mut solid) = StuckAnalysis::mobile_with(level, room, true, &self.tables, Some(&self.fixed_solid));
 
         for &item in &self.goal_out_items {
             if !mobile[item] && !room.state(item).is_out {
-                return VerdictHandle::Dead;
+                return Verdict::Dead;
             }
         }
 
@@ -408,33 +417,162 @@ impl StuckDetector {
             // Nothing stuck beyond the walls the level started with: the fish's
             // reach is the walls-only one, whose dead ends the heuristic already
             // rejects. Nothing to add.
-            return VerdictHandle::Open;
+            return Verdict::Open;
         }
 
-        let mut distance: Vec<Option<Box<[u16]>>> = vec![None; self.unit_model.len()];
-        let mut any = false;
-        for u in 0..self.unit_model.len() {
+        let leaves = |u: usize| {
             let s = room.state(self.unit_model[u]);
-            if !self.unit_must_leave[u] || s.is_out || !s.is_alive {
-                continue;
-            }
-
-            let reach = self.reach[u].as_ref().expect("a unit that must leave has its reach");
-            distance[u] = Some(reach.distance_out(level, &solid, &extra));
-            any = true;
+            self.unit_must_leave[u] && !s.is_out && s.is_alive
+        };
+        if !(0..self.unit_model.len()).any(leaves) {
+            return Verdict::Open;
         }
 
-        if any {
-            VerdictHandle::Analysed(Arc::new(Verdict::new(false, Some(distance.into_boxed_slice()))))
-        } else {
-            VerdictHandle::Open
+        // The map covers every fish that has to leave, also one that is gone already.
+        // So it depends on nothing but the cells stuck.
+        if let Some(map) = self.maps.find(&extra) {
+            return Verdict::Shared(map);
+        }
+
+        let mut map = Vec::new();
+        for reach in self.reach.iter().flatten() {
+            reach.distances_out(level, &solid, &extra, &mut map);
+        }
+
+        let most = (self.byte_limit.load(Ordering::Relaxed) / 2).min(MOST_MAP_BYTES);
+        match self.maps.add(&extra, map, most) {
+            Ok(number) => Verdict::Shared(number),
+            Err(map) => Verdict::Own(map.into()),
         }
     }
 }
 
-fn lock(shard: &Mutex<Shard>) -> MutexGuard<'_, Shard> {
+/// Distance maps by number. A map is never moved or dropped, so that reading one takes
+/// neither a lock nor a reference count.
+struct SharedMaps {
+    /// [`MAPS_PER_CHUNK`] maps each, made when the first of them is added.
+    chunks: Box<[OnceLock<MapChunk>]>,
+    /// The cells stuck, and the number of the map for them.
+    numbers: Mutex<HashMap<Box<[i32]>, u32>>,
+    bytes: AtomicI64,
+}
+
+type MapChunk = Box<[OnceLock<Box<DistanceMap>>]>;
+
+const MAP_CHUNKS: usize = 256;
+const MAPS_PER_CHUNK: usize = 1024;
+
+impl SharedMaps {
+    fn new() -> SharedMaps {
+        SharedMaps {
+            chunks: (0..MAP_CHUNKS).map(|_| OnceLock::new()).collect(),
+            numbers: Mutex::default(),
+            bytes: AtomicI64::new(0),
+        }
+    }
+
+    fn bytes(&self) -> i64 {
+        self.bytes.load(Ordering::Relaxed)
+    }
+
+    fn len(&self) -> usize {
+        lock(&self.numbers).len()
+    }
+
+    #[inline]
+    fn get(&self, number: u32) -> &DistanceMap {
+        let i = number as usize;
+        self.chunks[i / MAPS_PER_CHUNK]
+            .get()
+            .and_then(|chunk| chunk[i % MAPS_PER_CHUNK].get())
+            .expect("a number is given out after its map is stored")
+    }
+
+    fn find(&self, stuck: &[i32]) -> Option<u32> {
+        lock(&self.numbers).get(stuck).copied()
+    }
+
+    /// Stores a map and returns its number, or gives it back if all maps together would
+    /// then take more than `most` bytes.
+    fn add(&self, stuck: &[i32], map: Vec<u16>, most: i64) -> Result<u32, Vec<u16>> {
+        let mut numbers = lock(&self.numbers);
+        if let Some(&number) = numbers.get(stuck) {
+            // Another thread worked it out at the same time.
+            return Ok(number);
+        }
+
+        let number = numbers.len();
+        let bytes = (size_of_val(&map[..]) + size_of_val(stuck)) as i64 + ENTRY_BYTES;
+        if number == MAP_CHUNKS * MAPS_PER_CHUNK || self.bytes() + bytes > most {
+            return Err(map);
+        }
+
+        let chunk =
+            self.chunks[number / MAPS_PER_CHUNK].get_or_init(|| (0..MAPS_PER_CHUNK).map(|_| OnceLock::new()).collect());
+        chunk[number % MAPS_PER_CHUNK].set(map.into()).expect("a new number");
+        numbers.insert(stuck.into(), number as u32);
+        self.bytes.fetch_add(bytes, Ordering::Relaxed);
+        Ok(number as u32)
+    }
+}
+
+/// Part of the layouts whose verdicts are known. Those asked for since the last change of
+/// generation are the young ones; the next change drops the others.
+#[derive(Default)]
+struct Shard {
+    young: Generation,
+    old: Generation,
+}
+
+#[derive(Default)]
+struct Generation {
+    verdicts: HashMap<Box<[u8]>, Verdict, BuildHasherDefault<LayoutHasher>>,
+    bytes: i64,
+}
+
+impl Shard {
+    fn find(&mut self, layout: &[u8]) -> Option<Verdict> {
+        if let Some(verdict) = self.young.verdicts.get(layout) {
+            return Some(verdict.clone());
+        }
+
+        // Back to the young. The next `add` sees to it that they do not get too many.
+        let (layout, verdict) = self.old.verdicts.remove_entry(layout)?;
+        let bytes = entry_bytes(&layout, &verdict);
+        self.old.bytes -= bytes;
+        self.young.bytes += bytes;
+        self.young.verdicts.insert(layout, verdict.clone());
+        Some(verdict)
+    }
+
+    /// Adds a verdict if it is not there, and returns what had to go for it. `generation`
+    /// is what either generation may take.
+    fn add(&mut self, layout: &[u8], verdict: &Verdict, generation: i64) -> Option<Generation> {
+        let bytes = entry_bytes(layout, verdict);
+        if bytes > generation || self.young.verdicts.contains_key(layout) {
+            return None;
+        }
+
+        let dropped = (self.young.bytes + bytes > generation).then(|| self.age());
+        self.young.verdicts.insert(layout.into(), verdict.clone());
+        self.young.bytes += bytes;
+        dropped
+    }
+
+    /// Makes the young ones old and returns the old ones.
+    fn age(&mut self) -> Generation {
+        std::mem::replace(&mut self.old, std::mem::take(&mut self.young))
+    }
+}
+
+fn entry_bytes(layout: &[u8], verdict: &Verdict) -> i64 {
+    let own = if let Verdict::Own(map) = verdict { size_of_val(&map[..]) } else { 0 };
+    (layout.len() + own) as i64 + ENTRY_BYTES
+}
+
+fn lock<T>(cache: &Mutex<T>) -> MutexGuard<'_, T> {
     // A panic while holding the lock leaves only cached verdicts behind.
-    shard.lock().unwrap_or_else(|e| e.into_inner())
+    cache.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn record(layout: &[u8], index: usize) -> u64 {
@@ -458,15 +596,23 @@ struct UnitReach {
     model: usize,
     mark_x: Box<[i8]>,
     mark_y: Box<[i8]>,
-    fits_walls: Vec<bool>,
+    /// The cells where the fish fits among the walls, and for every cell its position
+    /// there or [`NO_PLACE`].
+    places: Vec<i32>,
+    place_of: Vec<u32>,
+    /// Where the entries of this fish start in a [`DistanceMap`].
+    start: usize,
     edge_anchors: Vec<i32>,
 }
 
+const NO_PLACE: u32 = u32::MAX;
+
 impl UnitReach {
-    fn build(level: &Level, walls: &[bool], model: usize) -> UnitReach {
+    fn build(level: &Level, walls: &[bool], model: usize, start: usize) -> UnitReach {
         let (w, h) = (level.width, level.height);
         let shape = &level.models[model].shape;
-        let mut fits = vec![false; (w * h) as usize];
+        let mut places = Vec::new();
+        let mut place_of = vec![NO_PLACE; (w * h) as usize];
         let mut edge = Vec::new();
         for y in 0..h {
             for x in 0..w {
@@ -474,7 +620,8 @@ impl UnitReach {
                     continue;
                 }
 
-                fits[(y * w + x) as usize] = true;
+                place_of[(y * w + x) as usize] = places.len() as u32;
+                places.push(y * w + x);
                 let mut touches = false;
                 for m in 0..shape.mark_x.len() {
                     let cx = x + shape.mark_x[m] as i32;
@@ -492,15 +639,25 @@ impl UnitReach {
             model,
             mark_x: shape.mark_x.clone(),
             mark_y: shape.mark_y.clone(),
-            fits_walls: fits,
+            places,
+            place_of,
+            start,
             edge_anchors: edge,
         }
     }
 
-    /// Moves this fish needs to get out of the room from every (anchor,
+    /// The entry of a [`DistanceMap`] for this fish at a cell; `None` if it does not fit
+    /// there.
+    #[inline]
+    fn entry(&self, cell: i32, is_left: bool) -> Option<usize> {
+        let place = self.place_of[cell as usize];
+        (place != NO_PLACE).then(|| self.start + place as usize * 2 + usize::from(!is_left))
+    }
+
+    /// Adds to `map` the moves this fish needs to get out of the room from every (place,
     /// facing), with `solid` as wall - the walls plus `extra`, the cells stuck
     /// for good. Same relaxation as `RelaxedDistance::to_exit` for a fish.
-    fn distance_out(&self, level: &Level, solid: &[bool], extra: &[i32]) -> Box<[u16]> {
+    fn distances_out(&self, level: &Level, solid: &[bool], extra: &[i32], map: &mut Vec<u16>) {
         let (w, h) = (level.width, level.height);
 
         // Fits(solid) = fits among the walls and covers no newly stuck cell.
@@ -518,7 +675,7 @@ impl UnitReach {
 
         // Indexed (cell * 2 + facing), facing 0 = left. Breadth first from the
         // ways out, walking moves backwards: all of them cost one.
-        let mut distance = vec![UNREACHABLE; (w * h * 2) as usize].into_boxed_slice();
+        let mut distance = vec![UNREACHABLE; (w * h * 2) as usize];
         let mut queue: VecDeque<i32> = VecDeque::new();
         for &anchor in &self.edge_anchors {
             if !blocked[anchor as usize] && StuckAnalysis::can_leave(level, self.model, solid, anchor % w, anchor / w) {
@@ -537,7 +694,7 @@ impl UnitReach {
 
             let mut relax = |c: i32, f: i32| {
                 let n = (c * 2 + f) as usize;
-                if distance[n] != UNREACHABLE || !self.fits_walls[c as usize] || blocked[c as usize] {
+                if distance[n] != UNREACHABLE || self.place_of[c as usize] == NO_PLACE || blocked[c as usize] {
                     return;
                 }
 
@@ -560,69 +717,23 @@ impl UnitReach {
             relax(cell, facing ^ 1); // turned to face this way
         }
 
-        distance
+        assert!(map.len() == self.start, "stuck-item rule: the maps of the fish are out of order");
+        map.extend(self.places.iter().flat_map(|&c| [distance[c as usize * 2], distance[c as usize * 2 + 1]]));
     }
 }
 
-/// A verdict as the cache hands it out: the two common outcomes by value, an
-/// analysed one shared. Dereferences to the [`Verdict`].
+/// What one item layout implies, whatever the fish do. [`StuckDetector::evaluate`] reads it.
 #[derive(Clone, Debug)]
-pub enum VerdictHandle {
+pub enum Verdict {
     /// Nothing stuck beyond the opening walls.
     Open,
     /// No solution from any state with this layout.
     Dead,
-    /// Distance maps with something stuck as wall.
-    Analysed(Arc<Verdict>),
-}
-
-static OPEN: Verdict = Verdict { layout_dead: false, distance: None, bytes: 0 };
-static DEAD: Verdict = Verdict { layout_dead: true, distance: None, bytes: 0 };
-
-impl std::ops::Deref for VerdictHandle {
-    type Target = Verdict;
-
-    #[inline]
-    fn deref(&self) -> &Verdict {
-        match self {
-            VerdictHandle::Open => &OPEN,
-            VerdictHandle::Dead => &DEAD,
-            VerdictHandle::Analysed(verdict) => verdict,
-        }
-    }
-}
-
-/// What one item layout implies, whatever the fish do.
-#[derive(Debug)]
-pub struct Verdict {
-    layout_dead: bool,
-    distance: Option<DistanceMaps>,
-    bytes: i64,
-}
-
-impl Verdict {
-    fn new(layout_dead: bool, distance: Option<DistanceMaps>) -> Verdict {
-        let bytes =
-            distance.as_ref().map_or(0, |d| d.iter().map(|m| m.as_ref().map_or(0, |m| m.len() as i64 * 2)).sum());
-        Verdict { layout_dead, distance, bytes }
-    }
-
-    /// No solution from any state with this layout.
-    pub fn layout_dead(&self) -> bool {
-        self.layout_dead
-    }
-
-    /// Per unit, moves out of the room from each (anchor, facing) with
-    /// everything stuck as wall ([`UNREACHABLE`]: never); `None` where nothing
-    /// is stuck beyond the opening walls.
-    pub fn distance(&self) -> Option<&[Option<Box<[u16]>>]> {
-        self.distance.as_deref()
-    }
-
-    /// Bytes the distance maps take, for the cache's budget.
-    pub fn bytes(&self) -> i64 {
-        self.bytes
-    }
+    /// Something is stuck. The number of the distance map with it as wall, which other
+    /// layouts share.
+    Shared(u32),
+    /// The same for a map there was no room to share.
+    Own(Arc<DistanceMap>),
 }
 
 /// Per-thread scratch and a two-entry front for the shared cache.
@@ -631,8 +742,8 @@ pub struct Probe {
     scratch: Vec<u8>,
     bytes0: Option<Vec<u8>>,
     bytes1: Option<Vec<u8>>,
-    verdict0: Option<VerdictHandle>,
-    verdict1: Option<VerdictHandle>,
+    verdict0: Option<Verdict>,
+    verdict1: Option<Verdict>,
 }
 
 impl Probe {
@@ -641,7 +752,7 @@ impl Probe {
     }
 
     /// The front's verdict for `layout`, moving a second-entry hit to the front.
-    fn front(&mut self, layout: &[u8]) -> Option<VerdictHandle> {
+    fn front(&mut self, layout: &[u8]) -> Option<Verdict> {
         if self.bytes0.as_deref() == Some(layout) {
             return self.verdict0.clone();
         }
@@ -655,7 +766,7 @@ impl Probe {
         None
     }
 
-    fn push(&mut self, layout: &[u8], verdict: VerdictHandle) {
+    fn push(&mut self, layout: &[u8], verdict: Verdict) {
         // Reuse the evicted entry's buffer rather than allocating.
         let mut buffer = self.bytes1.take().unwrap_or_else(|| vec![0; layout.len()]);
         buffer.copy_from_slice(layout);
@@ -693,5 +804,64 @@ impl Hasher for LayoutHasher {
 
     fn write_usize(&mut self, _length: usize) {
         // The slice length prefix: every layout of a detector has the same size.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layout(i: u32) -> [u8; 4] {
+        i.to_le_bytes()
+    }
+
+    #[test]
+    fn a_full_shard_drops_what_was_not_asked_for() {
+        let mut shard = Shard::default();
+        let bytes = entry_bytes(&layout(0), &Verdict::Open);
+        let room = 4 * bytes;
+        for i in 0..4 {
+            assert!(shard.add(&layout(i), &Verdict::Open, room).is_none());
+            assert!(shard.add(&layout(i), &Verdict::Dead, room).is_none(), "{i} is there already");
+        }
+        assert_eq!(shard.young.bytes, room);
+
+        // The fifth makes the first four old. Two of them are asked for and stay.
+        assert_eq!(shard.add(&layout(4), &Verdict::Dead, room).unwrap().bytes, 0);
+        assert!(matches!(shard.find(&layout(1)), Some(Verdict::Open)));
+        assert!(matches!(shard.find(&layout(3)), Some(Verdict::Open)));
+        assert_eq!((shard.young.bytes, shard.old.bytes), (3 * bytes, 2 * bytes));
+        shard.add(&layout(5), &Verdict::Open, room);
+        let dropped = shard.add(&layout(6), &Verdict::Open, room).unwrap();
+        let mut gone: Vec<_> = dropped.verdicts.into_keys().map(|k| k[0]).collect();
+        gone.sort();
+        assert_eq!(gone, [0, 2]);
+        let there: Vec<u32> = (0..7).filter(|&i| shard.find(&layout(i)).is_some()).collect();
+        assert_eq!(there, [1, 3, 4, 5, 6]);
+        assert_eq!((shard.young.bytes, shard.old.bytes), (5 * bytes, 0));
+
+        // Nothing is kept that does not fit, and it drives nothing out.
+        let map = Verdict::Own(vec![0; 1000].into());
+        assert!(shard.add(&layout(9), &map, room).is_none() && shard.find(&layout(9)).is_none());
+    }
+
+    #[test]
+    fn equal_maps_are_stored_once() {
+        let maps = SharedMaps::new();
+        let one = 2 * 10 + 4 * 2 + ENTRY_BYTES;
+        // More than one chunk of them, but one.
+        let many = MAPS_PER_CHUNK as i32 + 5;
+        let most = one * i64::from(many);
+        for i in 0..many {
+            assert_eq!(maps.find(&[i, 7]), None);
+            assert_eq!(maps.add(&[i, 7], vec![i as u16; 10], most), Ok(i as u32));
+            assert_eq!(maps.add(&[i, 7], vec![i as u16; 10], most), Ok(i as u32), "a second thread");
+        }
+        assert_eq!((maps.len(), maps.bytes()), (many as usize, most));
+        assert_eq!(maps.add(&[-1, 7], vec![3; 10], most), Err(vec![3; 10]), "no room for another");
+        for i in 0..many {
+            let number = maps.find(&[i, 7]).unwrap();
+            assert_eq!(maps.get(number), [i as u16; 10]);
+        }
     }
 }

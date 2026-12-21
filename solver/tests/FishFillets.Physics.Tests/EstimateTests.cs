@@ -5,7 +5,7 @@ using FishFillets.Search;
 namespace FishFillets.Physics.Tests;
 
 /// <summary>
-/// The A* growth a run records and the time and memory estimates results.xlsx
+/// The A* growth a run records and the time and memory estimates ff1-results.xlsx
 /// extrapolates from it (solver/docs/042), plus the window optimiser's deep
 /// runs, which now go to window-results only.
 /// </summary>

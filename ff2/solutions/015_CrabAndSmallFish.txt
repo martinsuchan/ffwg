@@ -1,0 +1,8 @@
+room: 15 Virgil and Guppy (CrabAndSmallFish)
+moves: 83
+stars: 1 of 1
+at least: 83 (proven: no shorter solution with all stars)
+search: 963811 expanded, 963811 stored, 0.2 s, 21138096 bytes, growth 1.1001
+
+1R 0R 1RR 0DD 1R 0UUUL 1L 0UU 1L 0D 1L 0L 1LRR 0D 1R 0DD 1LLLRR 0R 1R 0RD 1R 0UU 1RRRR 0UR 1R
+0RRRUUURLDDDRRRR 1L 0U 1LLLL 0U 1RR 0R 1R 0R 1RRRR 0URR 1R 0RRRR

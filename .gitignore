@@ -430,3 +430,11 @@ FodyWeavers.xsd
 
 # ffgame agent runs (scripts/play-agent.ps1, solver/docs/038)
 solver/runs/
+
+# Fish Fillets 2 game data and profile solutions: not ours to publish. Extract them from your
+# own copy of the game (ff2/README.md).
+ff2/levels/
+ff2/tests-data/
+
+# Written by `ff2solve moves` from ff2/solutions/
+ff2/solutions/moves/

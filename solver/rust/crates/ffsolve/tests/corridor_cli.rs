@@ -1,6 +1,6 @@
 //! `ffsolve-rs solve <level> --corridor` end to end (solver/docs/044): runs the
 //! built binary so the console text can be checked. Always `--no-record`
-//! (corridor runs never record anyway), so solver/docs/results.csv is never
+//! (corridor runs never record anyway), so solver/docs/ff1-results.csv is never
 //! touched.
 
 use std::process::{Command, Output};

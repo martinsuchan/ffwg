@@ -5,7 +5,7 @@ using System.Text;
 namespace FishFillets.Cli;
 
 /// <summary>
-/// A minimal .xlsx writer for the solver's tables (results.xlsx,
+/// A minimal .xlsx writer for the solver's tables (ff1-results.xlsx,
 /// window-results.xlsx): typed cells, a frozen bold header, an AutoFilter, and
 /// the same bytes for the same table, so a committed copy only changes when its
 /// data does. One worksheet per <see cref="Table"/>, in order.

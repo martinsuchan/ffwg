@@ -1,4 +1,4 @@
-//! Port of `ResultsFile.cs`: solver/docs/results.csv, the running record of
+//! Port of `ResultsFile.cs`: solver/docs/ff1-results.csv, the running record of
 //! what the solver has achieved, updated by the solver itself rather than by
 //! hand.
 //!
@@ -9,7 +9,7 @@
 //! so a C# and a Rust process never write it at once and either can read what
 //! the other wrote. Output is byte-identical to C#'s for the same record.
 //!
-//! Every save also rewrites results.xlsx ([`ResultsWorkbook`]), the formatted
+//! Every save also rewrites ff1-results.xlsx ([`ResultsWorkbook`]), the formatted
 //! view of the same table; a workbook that cannot be written (open in Excel)
 //! is a warning, never an error.
 
@@ -118,6 +118,9 @@ const KNOWN_IS_SHORTEST: &str = "known solution proven shortest";
 /// is derived from the corpus on every write.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResultsRow {
+    /// The level's number in the hall of fame (1 to 81), 0 for a simplified
+    /// copy or a level the hall of fame does not list.
+    pub number: i32,
     pub name: String,
     /// The real level this row was hand-simplified from (docs/006), if any.
     pub derived_from: String,
@@ -132,7 +135,8 @@ pub struct ResultsRow {
     /// Pushable models: everything but the fish and the fixed scenery.
     pub items: i32,
     pub run: Option<LevelResult>,
-    /// Sort key: play order, with a simplified level following its source.
+    /// Sort key: the hall of fame's number, with a simplified level following
+    /// its source; levels it does not list follow in world-map order.
     pub order: i32,
     pub is_derived: bool,
 }
@@ -140,13 +144,14 @@ pub struct ResultsRow {
 /// The recorded runs by level name (C# `Dictionary<string, LevelResult>`).
 pub type Runs = HashMap<String, LevelResult>;
 
-/// solver/docs/results.csv (C# static class `ResultsFile`).
+/// solver/docs/ff1-results.csv (C# static class `ResultsFile`).
 ///
 /// Merging keeps the best of each dimension independently: the shortest
 /// solution, and separately the highest lower bound.
 pub struct ResultsFile;
 
-const HEADER: [&str; 21] = [
+const HEADER: [&str; 22] = [
+    "number",
     "name",
     "derivedFrom",
     "branch",
@@ -175,7 +180,7 @@ const KNOWN_SEPARATORS: [char; 3] = [',', ';', '\t'];
 
 impl ResultsFile {
     pub fn path_for(docs_dir: &Path) -> PathBuf {
-        docs_dir.join("results.csv")
+        docs_dir.join("ff1-results.csv")
     }
 
     /// What the local Windows culture expects a CSV to be separated by - a
@@ -358,7 +363,7 @@ impl ResultsFile {
             ));
         }
 
-        // The formatted view of the same table (results.xlsx). Only after the
+        // The formatted view of the same table (ff1-results.xlsx). Only after the
         // CSV is safely written, and never fatal: the CSV is the record.
         if let Some(warning) = ResultsWorkbook::try_write(&ResultsWorkbook::path_for(corpus.docs_dir()), &rows) {
             errln!("warning: {warning}");
@@ -368,8 +373,8 @@ impl ResultsFile {
     }
 
     /// Builds the full table: every level we have, whether or not it has been
-    /// searched, in play order with a simplified level directly after the
-    /// level it came from.
+    /// searched, in the hall of fame's order with a simplified level directly
+    /// after the level it came from.
     pub fn rows(corpus: &Corpus, runs: &Runs) -> io::Result<Vec<ResultsRow>> {
         let mut names: HashSet<String> = runs.keys().cloned().collect();
         for entry in std::fs::read_dir(corpus.levels_dir())? {
@@ -389,6 +394,7 @@ impl ResultsFile {
         }
 
         let fame = corpus.hall_of_fame();
+        let numbers = corpus.hall_of_fame_numbers();
         let map = corpus.world_map();
         let mut rows = Vec::with_capacity(names.len());
         for name in names {
@@ -396,8 +402,10 @@ impl ResultsFile {
             let basis = facts.source_level.clone().unwrap_or_else(|| name.clone());
             let (best, best_author) = fame.get(&basis).cloned().unwrap_or_default();
             let place = map.get(&basis);
+            let number = numbers.get(&basis).copied();
 
             rows.push(ResultsRow {
+                number: if facts.source_level.is_none() { number.unwrap_or(0) } else { 0 },
                 derived_from: facts.source_level.clone().unwrap_or_default(),
                 branch: place.map(|p| p.branch.clone()).unwrap_or_default(),
                 best,
@@ -407,8 +415,8 @@ impl ResultsFile {
                 height: facts.height,
                 items: facts.items,
                 run: runs.get(&name).cloned(),
-                // Levels missing from the map sort last.
-                order: place.map_or(i32::MAX, |p| p.order),
+                // Then levels only on the map, then the rest.
+                order: number.or(place.map(|p| 1000 + p.order)).unwrap_or(i32::MAX),
                 is_derived: facts.source_level.is_some(),
                 name,
             });
@@ -500,7 +508,8 @@ fn with_decimal(text: String, decimal: char) -> String {
 
 fn write_row(text: &mut String, row: &ResultsRow, separator: char, decimal: char) {
     let r = row.run.as_ref();
-    let fields: [String; 21] = [
+    let fields: [String; 22] = [
+        number(row.number),
         row.name.clone(),
         row.derived_from.clone(),
         row.branch.clone(),

@@ -1,6 +1,6 @@
 //! Port of `WindowResults.cs`: solver/docs/window-results.csv and its workbook,
 //! what the window optimiser has done on each level, kept apart from
-//! results.csv. One row per level, window, stride and bound ("heuristic"),
+//! ff1-results.csv. One row per level, window, stride and bound ("heuristic"),
 //! replaced when that round is run again.
 //!
 //! Same format as C# (`;`, invariant numbers, BOM, LF), so both tools read and
@@ -262,7 +262,7 @@ impl WindowResults {
             csv.push('\n');
         }
 
-        // With a BOM, as results.csv, so Excel opens it as UTF-8.
+        // With a BOM, as ff1-results.csv, so Excel opens it as UTF-8.
         write_with_bom(&Self::csv_path(docs_dir), &csv)?;
         Ok(sheet_writer::try_write(&Self::xlsx_path(docs_dir), &[levels_table(facts, rows), rounds_table(rows)]))
     }

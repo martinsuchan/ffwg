@@ -1,0 +1,8 @@
+room: 14 Pushing Virgil Around (CrabProblem)
+moves: 82
+stars: 0 of 0
+at least: 82 (proven: no shorter solution with all stars)
+search: 278512 expanded, 278512 stored, 0.1 s, 8922785 bytes, growth 1.1135
+
+1RRR 0DDDDRRDDDDDR 2L 0RUUUUR 2RR 1DRUUUURRRRRRDDDDDD 0URRRR 1RRR 2L 0RUUUU 2RR 0URRRRRRR 1RR 0R
+1RRRR 0RRRR 2R 1R 2R 1R 2R

@@ -69,7 +69,7 @@ const ALL_LAYOUTS: u64 = 5 << 19;
 /// When memory runs short, a wide table may be smaller than planned, down to this.
 const SMALLEST_WIDE: u64 = 64 << 20;
 /// What the stuck-item rule may remember: this part of the memory left, but no more than
-/// so many bytes. steel has 506 thousand item layouts and 8 KB for each.
+/// so many bytes. bathroom has 51 million item layouts at some 170 bytes each.
 const VERDICTS_SHARE: i64 = 4;
 const MOST_VERDICTS: i64 = 4 << 30;
 
@@ -714,7 +714,7 @@ impl Search<'_> {
             while round.left() > 0 {
                 // A larger table comes first.
                 self.limit_verdicts(visited.len() >= visited.grow_at || visited.needs_wide());
-                self.stuck.trim_if_full();
+                self.stuck.trim();
                 let mut stop = self.over_limit(ran.expanded + round.expanded.load(Relaxed), &visited, &gauge);
                 if stop.is_none() && visited.len() >= visited.grow_at {
                     self.grow(&mut visited, &mut cap);
@@ -881,7 +881,7 @@ impl Search<'_> {
                 round.generated.fetch_add(generated, Relaxed);
             }
 
-            if visited.len() >= visited.grow_at || visited.needs_wide() || self.stuck.is_full() {
+            if visited.len() >= visited.grow_at || visited.needs_wide() {
                 round.pause.store(true, Relaxed);
             }
         }

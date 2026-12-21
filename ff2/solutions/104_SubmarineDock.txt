@@ -1,0 +1,7 @@
+room: 104 Submarine Dock (SubmarineDock)
+moves: 0
+stars: 0 of 1
+at least: 205
+search: 107099072 expanded, 122411238 stored, 40.0 s, 2753534704 bytes, growth 1.0858
+
+

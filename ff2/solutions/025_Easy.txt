@@ -1,0 +1,7 @@
+room: 25 Two Hats (Easy)
+moves: 57
+stars: 0 of 0
+at least: 57 (proven: no shorter solution with all stars)
+search: 23034 expanded, 23034 stored, 0.0 s, 3306497 bytes, growth 1.2251
+
+1R 0R 1RU 0R 1DL 0L 1L 0LRRRRRRUUUUUUUU 1DDDDLLRRRURURRUULRRRRRRRRUUUUUUUU

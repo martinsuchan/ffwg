@@ -2,7 +2,7 @@
 
 Guidance for Claude Code in this repository. This file loads into **every** session, so it
 holds only stable, cross-cutting facts. Tree-specific guidance (source map, invariants,
-how to verify) lives in `web/CLAUDE.md`, `solver/CLAUDE.md`, `transformer/CLAUDE.md` and `legacy/CLAUDE.md`. Claude
+how to verify) lives in `web/CLAUDE.md`, `solver/CLAUDE.md`, `transformer/CLAUDE.md`, `ff2/CLAUDE.md` and `legacy/CLAUDE.md`. Claude
 Code loads them on demand when a file in that tree is read or edited, but **before working in
 one of those trees, Read its CLAUDE.md yourself if it isn't already in context**. This also
 applies to subagents, and to work done only through Bash/grep.
@@ -20,6 +20,7 @@ share only its rules and level content:
 | `web/` | **"Fish Fillets - Web Generation"**: browser port, TypeScript + Phaser 4 + Vite + wasmoon (Lua 5.4/WASM). Playable end to end. | `docs/` |
 | `solver/` | C#/.NET 11 console solver (`ffsolve`), A* over a separate physics port, plus a WPF level editor. `solver/rust/`: `ffsolve-rs`, a 1:1 Rust port with identical counts, now the primary implementation for new solver work (C# = frozen reference + editor/harness). | `solver/docs/` |
 | `transformer/` | Looped transformers with hand-written (compiled, never trained) weights: the game's physics, fish distances and a tiny-level solver, checked against the C# engine. Python + NumPy. | `solver/docs/` (037+) |
+| `ff2/` | Solver for the closed-source sequel, Fish Fillets 2: extraction from an installed copy, rules and search in Rust (`ff2solve`), records of the hall of fame. The game's data stays out of git. | `ff2/docs/` |
 | `docs/` | Numbered dev log of the web port + `BACKLOG.md`. **Source of truth for status.** | `docs/README.md` (index) |
 | `scripts/` | PowerShell helpers (Windows 11) for both trees. | — |
 

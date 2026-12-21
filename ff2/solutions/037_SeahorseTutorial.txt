@@ -1,0 +1,8 @@
+room: 37 Meet the Baby Seahorse (SeahorseTutorial)
+moves: 107
+stars: 0 of 0
+at least: 107 (proven: no shorter solution with all stars)
+search: 70706 expanded, 70706 stored, 0.0 s, 3714581 bytes, growth 1.1010
+
+0RRRRR 1ULUUUUUUURURRURRRDRRDDDDRDDRRUURURRRRR 0RRD 1URRRDRRDDDDLL 0UU 1LLLD 0D 1DDD 0LDLDD 1LD
+0DLLLLDDRR 1U 0RRRRRR 1R 0R 1DRR 0R 1R 0RR 1RDRRRR

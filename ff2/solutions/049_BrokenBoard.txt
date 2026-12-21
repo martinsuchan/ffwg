@@ -1,0 +1,7 @@
+room: 49 Pirate Ship (BrokenBoard)
+moves: 119
+stars: 0 of 0
+at least: 119 (proven: no shorter solution with all stars)
+search: 19893141 expanded, 19893141 stored, 3.1 s, 435616000 bytes, growth 1.0685
+
+0LLLLRLLRRRLLLLRRRRRLLLLLLRRRRLLLLLRRRRRLLLLLLRRRRRRLLLLLLLRRRRRRRRRRRLLLLRRRRLLLLRRRLLRRLLLRRRRRRRRRRRRRRRRRRRRRRRRRRRR

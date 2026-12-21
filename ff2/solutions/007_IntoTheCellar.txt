@@ -1,0 +1,8 @@
+room: 7 Enter the Dungeon (IntoTheCellar)
+moves: 85
+stars: 0 of 0
+at least: 85 (proven: no shorter solution with all stars)
+search: 173716 expanded, 173716 stored, 0.0 s, 4216731 bytes, growth 1.0870
+
+0LLDLLLLLLLL 1L 0D 1L 0D 1DL 0DD 1DLLDD 0R 1R 0R 1R 0RLLLDD 1DRUUU 0R 1UU 0UUU 1U 0UUU 1R 0D 1L
+0D 1LL 0DDD 1DDDD 0D 1DDD 0D 1D 0D 1DLLLDLD 0L 1D 0L 1D 0DLLDD

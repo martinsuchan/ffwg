@@ -46,7 +46,7 @@ No need to ask first; report it afterwards and commit only when asked.
 3. Copy it to `solver/solutions/<level>.lua` and `legacy/solution/<level>.lua`; move the
    archive's original to `legacy/solution/old/` if it isn't there yet.
 4. `ffsolve-rs results --rebuild` refreshes the `bundled` column. Window-optimiser
-   solutions never go into a results.csv row (plain A\* only, [`../docs/042`](../docs/042-2026-12-09-estimates-and-a-star-only-results.md)).
+   solutions never go into a ff1-results.csv row (plain A\* only, [`../docs/042`](../docs/042-2026-12-09-estimates-and-a-star-only-results.md)).
 5. Regenerate the Rust golden files that replay `legacy/solution` (from `solver/rust`,
    with `UPDATE_BASELINE=1`): `cargo test --release -p ff-search` (heuristic, window and
    smooth golden) and `-p ffsolve --test trace_golden`. Only the promoted level's blocks

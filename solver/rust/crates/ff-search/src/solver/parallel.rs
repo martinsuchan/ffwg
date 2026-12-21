@@ -258,8 +258,6 @@ impl Solver {
             run_phase_one(pool, shared, workers, current, phase_one_threads, stuck_active);
 
             loop {
-                self.stuck.trim_if_full();
-
                 // The bucket's next entries, as they stand before this batch's
                 // children join it: phase 1 simulates them meanwhile.
                 let overlap = pipelined && {
@@ -732,7 +730,7 @@ fn expand_into_batch(
         if stuck && h > 0 {
             let owned;
             let verdict: &Verdict = if w.room.last_move_was_fast() {
-                parent_verdict.as_deref().expect("the parent's verdict while the rule is on")
+                parent_verdict.as_ref().expect("the parent's verdict while the rule is on")
             } else {
                 // The wide key only for the layout: the store's key is encoded
                 // straight from the room below.

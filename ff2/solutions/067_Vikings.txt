@@ -1,0 +1,8 @@
+room: 67 The Last Voyage (Vikings)
+moves: 114
+stars: 0 of 0
+at least: 114 (proven: no shorter solution with all stars)
+search: 144572481 expanded, 144572481 stored, 26.6 s, 2958265975 bytes, growth 1.0590
+
+0UULUUUUULLLURU 1UUULUL 0LURRDRDLRRRRRRRULLL 1ULLL 0URRR 1L 0R 1URRRRRRRULL 0RRRRDD 1D
+0DDDRDRRRDDDRRRDDRRRRRULL 1DDL 0L 1DDRDR 0RRRRR 1DRRRRRRRR

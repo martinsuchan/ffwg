@@ -5,7 +5,7 @@
 //!
 //! Not ported: `--macro`, `--items`, `--layouts` (the experimental solvers)
 //! and `--view*` (the live view); they print "not supported in ffsolve-rs" and
-//! exit 2. Every run is recorded into `docs/results.csv` as in C# unless `--no-record`: the level's own row, plus, for a
+//! exit 2. Every run is recorded into `docs/ff1-results.csv` as in C# unless `--no-record`: the level's own row, plus, for a
 //! hand-simplified level whose answer replays on its source, the source's row
 //! (unproven, no bound).
 //!
@@ -156,7 +156,7 @@ pub(crate) fn solve(corpus: &Corpus, args: &[String]) -> CommandResult {
     let seconds = take_option(args, "--seconds").and_then(parse_int).unwrap_or(0);
     let out_path = take_option(args, "--out");
     let quiet = has_flag(args, "--quiet");
-    // results.csv holds searches of the real level (solver/docs/042, 050): a
+    // ff1-results.csv holds searches of the real level (solver/docs/042, 050): a
     // corridor run is never recorded.
     let record = !has_flag(args, "--no-record") && !corridor_mode;
 
@@ -494,7 +494,7 @@ fn run_astar(
         fixed(result.elapsed.as_secs_f64(), 1)
     );
     if !result.solved() {
-        // What results.xlsx extrapolates its estimates from (solver/docs/042).
+        // What ff1-results.xlsx extrapolates its estimates from (solver/docs/042).
         let growth = solver.growth();
         if growth > 0.0 {
             outln!("growth     x{} expansions per +1 of f near the end of the run", fixed(growth, 4));
@@ -626,7 +626,7 @@ fn solve_batch(corpus: &Corpus, args: &[String], list: Option<&str>) -> CommandR
     outln!();
 
     let console = Arc::new(Mutex::new(()));
-    // The first results.csv write that failed: C# lets that exception end the
+    // The first ff1-results.csv write that failed: C# lets that exception end the
     // batch (Parallel.ForEach starts no new level, then rethrows).
     let failed: Mutex<Option<std::io::Error>> = Mutex::new(None);
     let counts = Counts::default();
@@ -739,7 +739,7 @@ struct Counts {
     done: AtomicI32,
 }
 
-/// One level of a batch: its result line. `entry` gets the results.csv entry
+/// One level of a batch: its result line. `entry` gets the ff1-results.csv entry
 /// as soon as the search ends (C# records it even if a later step throws).
 fn solve_one(
     corpus: &Corpus,

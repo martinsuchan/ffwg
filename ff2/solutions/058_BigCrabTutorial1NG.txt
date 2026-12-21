@@ -1,0 +1,7 @@
+room: 58 Meet King Crab (BigCrabTutorial1NG)
+moves: 61
+stars: 0 of 0
+at least: 61 (proven: no shorter solution with all stars)
+search: 832 expanded, 832 stored, 0.0 s, 3194009 bytes, growth 1.0559
+
+0LLLRRLLLRRRRRRRRRRRRRRRLLLLLLLLLLLLLLLLLRRRRRRRRRRRRRRRRRRRRR

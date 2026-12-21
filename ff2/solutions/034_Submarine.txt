@@ -1,0 +1,8 @@
+room: 34 Submarine (Submarine)
+moves: 86
+stars: 0 of 0
+at least: 86 (proven: no shorter solution with all stars)
+search: 125858 expanded, 125858 stored, 0.1 s, 4520581 bytes, growth 1.0566
+
+0LULLLLLDRRRURRRRRD 1RRRRRRRRRU 0RRRRRURRRRDLLLLLLLLLLLLLLLLLLLL 1L 0LU 1LLLLLLLLLLLLLLL 0LL 1L
+0LLLLL 1L

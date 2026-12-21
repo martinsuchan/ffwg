@@ -40,7 +40,7 @@ solver/
   levels/                    exported level geometry (checked in, 82 levels) + images.json for the live view
   scenarios/                 hand-written item scenarios (.lvl), played by tests and ffgame
   solutions/                 solutions shorter than the archive's
-  docs/                      milestone log, hall of fame, results.csv, window-results.csv
+  docs/                      milestone log, hall of fame, ff1-results.csv, window-results.csv
   report/                    summary page of the results (index.html cs, en.html), pictures by render-levels.py
 ```
 
@@ -112,7 +112,7 @@ solver\rust\target\<triple>\release\ffsolve-rs.exe solve steel --corridor --no-r
 
 Rust only: `solve <level> --corridor [--margin N] [--corridor-from FILE.lua] [--corridor-json PATH]`
 searches the level narrowed to the cells its best known solution uses (grown by `--margin`,
-default 1; the rest walled off). A heuristic, not a proof: never recorded in results.csv, and
+default 1; the rest walled off). A heuristic, not a proof: never recorded in ff1-results.csv, and
 the answer is replayed on the original level and kept only if it solves it
 ([docs/044](docs/044-2026-12-10-corridor-search.md)).
 
@@ -130,7 +130,7 @@ and the old and the new table then exist side by side. `--table-layouts N` says 
 item layouts to make it for, if the level has more than 2.6 million. `--forget` lets that table
 drop its oldest states once it is full, for searches that do not fit at all: the answer stays
 right, but some states are searched twice ([docs/053](docs/053-2026-12-19-forgetting.md)). A finished run is recorded in
-results.csv with method `layers`; a stopped one is not. Its status is `solved` if the search
+ff1-results.csv with method `layers`; a stopped one is not. Its status is `solved` if the search
 found the solution itself, `known solution proven shortest` if it only showed that nothing
 shorter exists.
 
@@ -184,7 +184,7 @@ shorter solution exists.
 | `--out FILE` | — | write the solution as `saved_moves = '…'` |
 | `--progress N` | 1 | progress line every N seconds (`0` silences) |
 | `--quiet` | off | no progress lines |
-| `--no-record` | off | don't merge the run into `docs/results.csv` |
+| `--no-record` | off | don't merge the run into `docs/ff1-results.csv` |
 | `--view` | off | watch the search live in a window — see below. Plain A\* only |
 | `--view-seconds N` | 1 | search time between the window's snapshots (implies `--view`) |
 | `--viewer PATH` | `ffedit.exe` beside ffsolve, else the editor's build output | the viewer to start (implies `--view`) |
@@ -378,7 +378,7 @@ Without `--moves` it starts from `legacy/solution/`, which holds the best soluti
 | `--moves S` | the bundled solution | improve this string instead |
 | `--out FILE` | — | write the result; rewritten after every pass that shortens it |
 | `--quiet` | off | as above |
-| `--no-record` | off | don't put a shortened solution into `docs/results.csv`. A run that shortens nothing never goes there |
+| `--no-record` | off | don't put a shortened solution into `docs/ff1-results.csv`. A run that shortens nothing never goes there |
 | `--no-window-record` | off | don't add the rounds to `docs/window-results.csv` (below) |
 
 ```
@@ -444,7 +444,7 @@ Everything else (`--seconds`, `--out`, `--resume`, `--state`, `--window-log`, `-
   `--max-window`, or its window is the whole solution and searched), or at `--seconds`
   (running windows are stopped).
 - Windows searched are kept in memory for the whole run even without `--state`.
-- A shortened solution goes into `docs/results.csv` as `deep, improved by N`. Deep runs are
+- A shortened solution goes into `docs/ff1-results.csv` as `deep, improved by N`. Deep runs are
   **not** added to `docs/window-results.csv` (its columns assume a round covers the whole
   solution); `--window-log` holds every deep window.
 - A level without an `old/` original has no sites: pass `--sites` (or `--reference`).
@@ -527,7 +527,7 @@ ffsolve results --rebuild --separator culture   # rewrite it for the local Excel
 
 `improve` writes every round, one level at one window size, stride and bound,
 to **[`docs/window-results.csv`](docs/window-results.csv)** and its workbook
-`window-results.xlsx`. Window optimiser results go **only** there: `results.csv`
+`window-results.xlsx`. Window optimiser results go **only** there: `ff1-results.csv`
 records plain A\* runs ([docs/042](docs/042-2026-12-09-estimates-and-a-star-only-results.md)).
 A shorter solution it finds reaches the results table only through `bundled`,
 once it is promoted to `legacy/solution`. A round run again replaces its row. A
@@ -559,8 +559,12 @@ log which windows hit their node limit, so they have no `limited` or
 
 ### The results record
 
-The record is **[`docs/results.csv`](docs/results.csv)**, written by the solver
-itself — one row per level, in the order the game is played, grouped by branch.
+The record is **[`docs/ff1-results.csv`](docs/ff1-results.csv)** (`results.csv` until
+2026-12-21, as older log entries call it), written by the solver
+itself — one row per level, in the order of the
+[hall of fame](https://fillets.sourceforge.net/halloffame.php), the reference order of the
+levels: its numbers 1–70 are the original game, 71–81 the levels added by players. A
+hand-simplified copy follows the level it came from.
 It records **plain A\* runs** (`solve`, `solve --all`) and finished `--layers` runs
 ([docs/050](docs/050-2026-12-18-layer-search.md)), as `method` says: `--macro`, `--items`,
 `--layouts` and the window optimiser do not write here
@@ -568,6 +572,7 @@ It records **plain A\* runs** (`solve`, `solve --all`) and finished `--layers` r
 
 | column | |
 | --- | --- |
+| `number` | the level's number in the hall of fame: its place in `docs/worldfame.lua`, which lists the levels in that order; blank for a simplified copy or a custom room |
 | `name`, `derivedFrom` | the level; the real level it was simplified from, if any |
 | `branch` | the game's own section name (`Ship Wrecks`, `Treasure Cave`…) |
 | `best`, `bestAuthor` | the hall of fame (`docs/worldfame.lua`) |
@@ -582,8 +587,8 @@ levels and the hall of fame on every write, so the table cannot drift, and
 editing those columns in a spreadsheet changes nothing. `--rebuild` forces that
 refresh after `worldfame.lua` changes or a level is added.
 
-Every write also produces **[`docs/results.xlsx`](docs/results.xlsx)**, the same
-table as an Excel workbook: counts as numbers with thousands separators, seconds
+Every write also produces **[`docs/ff1-results.xlsx`](docs/ff1-results.xlsx)**, the same
+table as an Excel workbook, with the number as its first column `#`: counts as numbers with thousands separators, seconds
 with one decimal, `recorded` as a real date, a frozen bold header row, an
 AutoFilter on every column for sorting and filtering, and fitted column widths.
 Its `bound %` column gives the proven bound as a share of the shortest known
@@ -606,7 +611,7 @@ already reaches the target. A finished `solve` that did not solve prints its gro
 It is a view only — the CSV stays the record that is read back and merged, and
 what diffs in git — so editing the workbook changes nothing. Its bytes depend only
 on the table, so it changes in a commit only when the results do. If it is open in
-Excel, the solver prints a warning, leaves the new copy as `results.xlsx.tmp` and
+Excel, the solver prints a warning, leaves the new copy as `ff1-results.xlsx.tmp` and
 carries on; the run is not lost.
 
 In the printed table `*` marks proven shortest, and `~` marks a level where the
@@ -634,12 +639,12 @@ written in Prague opens correctly on an English machine and back again.
 
 **Writes are protected.** They take an exclusive lock (`.results.lock`) across
 read-modify-write, so two solvers running at once cannot drop each other's work;
-the previous table is kept as `results.csv.bak`; the new one is written to a temp
+the previous table is kept as `ff1-results.csv.bak`; the new one is written to a temp
 file and renamed over the target, so a crash cannot leave a half-written record.
 Merging keeps the best of each dimension independently — shortest solution, and
 separately highest bound — so re-running is always safe. If the CSV is open in
 Excel the rename fails; the solver says so and leaves the new table as
-`results.csv.tmp` rather than throwing the run away.
+`ff1-results.csv.tmp` rather than throwing the run away.
 
 ## `reduce` — what the analysis can freeze
 

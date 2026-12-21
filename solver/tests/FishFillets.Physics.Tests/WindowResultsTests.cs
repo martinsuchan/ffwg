@@ -7,7 +7,7 @@ namespace FishFillets.Physics.Tests;
 
 /// <summary>
 /// solver/docs/window-results.csv and .xlsx: the window optimiser's record, kept
-/// apart from results.csv. One row per level, window, stride and bound, replaced
+/// apart from ff1-results.csv. One row per level, window, stride and bound, replaced
 /// when that round is run again; a "levels" sheet sums up how far each level got.
 /// </summary>
 [TestClass]

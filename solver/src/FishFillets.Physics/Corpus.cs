@@ -27,6 +27,7 @@ public sealed class Corpus
         ScriptDir = Path.Combine(Path.GetDirectoryName(solutionsDir) ?? ".", "script");
         _levelNames = new Lazy<IReadOnlyList<string>>(() => LevelLoader.LoadIndex(LevelsDir));
         _hallOfFame = new Lazy<IReadOnlyDictionary<string, (int, string)>>(LoadHallOfFame);
+        _hallOfFameNumbers = new Lazy<IReadOnlyDictionary<string, int>>(LoadHallOfFameNumbers);
         _worldMap = new Lazy<IReadOnlyDictionary<string, LevelPlace>>(LoadWorldMap);
     }
 
@@ -176,6 +177,29 @@ public sealed class Corpus
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// The level numbers of the hall of fame (fillets.sourceforge.net/halloffame.php),
+    /// 1 to 81: the position of a level's first line in solver/docs/worldfame.lua,
+    /// which lists the levels in that order. The reference order of the levels.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> HallOfFameNumbers => _hallOfFameNumbers.Value;
+
+    private readonly Lazy<IReadOnlyDictionary<string, int>> _hallOfFameNumbers;
+
+    private IReadOnlyDictionary<string, int> LoadHallOfFameNumbers()
+    {
+        var numbers = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (string[] args in LuaCalls(Path.Combine(DocsDir, "worldfame.lua"), "node_bestSolution"))
+        {
+            if (args.Length >= 1)
+            {
+                numbers.TryAdd(args[0], numbers.Count + 1);
+            }
+        }
+
+        return numbers;
     }
 
     /// <summary>

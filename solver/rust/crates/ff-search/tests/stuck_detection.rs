@@ -13,9 +13,11 @@ use std::sync::Arc;
 
 use common::micro_checks;
 use common::reference_bfs;
-use ff_physics::Room;
+use ff_physics::{GoalKind, Level, Room};
 use ff_search::level_reduction::LevelReduction;
+use ff_search::relaxed_distance::RelaxedDistance;
 use ff_search::solver::{SolveOptions, Solver};
+use ff_search::stuck_analysis::StuckAnalysis;
 use ff_search::stuck_detector::{CACHE_BYTE_LIMIT, StuckDetector};
 use ff_testkit::{Trial, case, run};
 
@@ -42,6 +44,13 @@ fn main() {
                 violations.len(),
                 violations.first().map_or("", |v| v.message.as_str())
             );
+        }));
+    }
+
+    for level in ff_testkit::micro_levels() {
+        let name = level.name.clone();
+        trials.push(case(format!("{CLASS}::Stuck_EstimateMatchesRelaxedDistance::{name}"), move || {
+            estimate_matches_relaxed_distance(&name)
         }));
     }
 
@@ -151,7 +160,82 @@ fn probation() {
     assert_eq!(Some(100), length(&kept.moves));
 }
 
-/// A cache too small for a single verdict gives the same ones as a large one, only each
+/// Caches that keep everything, next to nothing and nothing at all give the same estimate in
+/// every state, and it is the one [`RelaxedDistance`] gives with what is stuck as wall.
+fn estimate_matches_relaxed_distance(name: &str) {
+    let graph = reference_bfs::for_level(ff_testkit::micro_level(name));
+    let level = &graph.level;
+    let reduction = LevelReduction::compute(level).unwrap();
+    let mobile = &reduction.mobile_models;
+    let limits = [CACHE_BYTE_LIMIT, 64 << 10, 0];
+    let detectors = limits.map(|limit| {
+        let detector = StuckDetector::new(level, &reduction, mobile).unwrap();
+        detector.set_cache_limit(limit);
+        detector
+    });
+    let mut probes = detectors.each_ref().map(StuckDetector::new_probe);
+    let mut room = Room::new(Arc::clone(level)).unwrap();
+    let mut key = vec![0; reduction.state_key_size()];
+    for i in 0..graph.count() {
+        if graph.solved[i] {
+            continue;
+        }
+
+        room.restore_from(&graph.states[i]);
+        room.write_state_key_for(&mut key, mobile);
+        let expected = direct_estimate(level, &room, &reduction);
+        for ((detector, probe), limit) in detectors.iter().zip(&mut probes).zip(limits) {
+            let verdict = detector.layout_verdict(&room, &key, probe);
+            let raised = detector.evaluate(&verdict, &room, 0, true);
+            assert_eq!(raised, expected, "{name}, limit {limit}: {}", micro_checks::describe(&room));
+            assert!(detector.cached_bytes() <= limit, "{name}: {} bytes of {limit}", detector.cached_bytes());
+        }
+    }
+
+    assert_eq!(detectors[2].shared_maps(), 0, "{name}: a map kept without room for it");
+}
+
+/// What the rule says about the room, worked out without a detector: -1 if it is dead, or
+/// the moves its fish need at least.
+fn direct_estimate(level: &Level, room: &Room, reduction: &LevelReduction) -> i32 {
+    let stuck = |m: usize, mobile: &[bool]| !mobile[m] && !room.state(m).is_out;
+    let mobile = StuckAnalysis::mobile(level, room, true);
+    let items = reduction.mobile_models.iter().filter(|&&m| !level.models[m].is_alive);
+    if items.copied().any(|m| level.models[m].goal == GoalKind::Out && stuck(m, &mobile)) {
+        return -1;
+    }
+
+    let mut walls = StuckAnalysis::solid_cells(level, room, &mobile);
+    if !walls.iter().zip(&reduction.walls).any(|(&solid, &wall)| solid && !wall) {
+        return 0;
+    }
+
+    for (cell, &wall) in walls.iter_mut().zip(&reduction.walls) {
+        *cell |= wall;
+    }
+
+    let mut total = 0;
+    for unit in &level.units {
+        let fish = room.state(unit.model);
+        let (x, y) = (i32::from(fish.x), i32::from(fish.y));
+        let inside = (0..level.width).contains(&x) && (0..level.height).contains(&y);
+        let leaves = matches!(level.models[unit.model].goal, GoalKind::Escape | GoalKind::Out);
+        if !leaves || fish.is_out || !fish.is_alive || !inside {
+            continue;
+        }
+
+        let d = RelaxedDistance::to_exit(level, unit.model, &walls, false, None).at(x, y, fish.is_left);
+        if d >= RelaxedDistance::UNREACHABLE {
+            return -1;
+        }
+
+        total += d;
+    }
+
+    total
+}
+
+/// A cache that may hold nothing gives the same verdicts as a large one, only each
 /// is worked out every time. Rust only: the layer search sets the limit by the free memory.
 fn cache_limit() {
     let level = Arc::new(ff_testkit::micro_level("two-fish-wedge").build());
@@ -167,20 +251,28 @@ fn cache_limit() {
             let mut key = vec![0; reduction.state_key_size()];
             room.write_state_key_for(&mut key, &reduction.mobile_models);
             dead.push(detector.no_way_out(&room, &key, &mut detector.new_probe()));
-            detector.trim_if_full();
-            assert!(!detector.is_full(), "limit {limit}: still full after a trim");
         }
 
-        (dead, detector.analyses(), detector.cached_bytes())
+        (dead, detector)
     };
 
-    let (dead, analyses, kept) = ask(CACHE_BYTE_LIMIT);
+    let (dead, all) = ask(CACHE_BYTE_LIMIT);
+    let (analyses, kept) = (all.analyses(), all.cached_bytes());
     assert!(dead.contains(&true) && dead.contains(&false), "setup: {dead:?}");
     assert!(analyses <= histories.len() as i64 && kept > 0, "{analyses} analyses, {kept} bytes");
-    // Room for one entry, as entries are counted too, and for no distance map.
-    let (same, more, left) = ask(CACHE_BYTE_LIMIT >> 18);
+    assert!(all.shared_maps() > 0, "setup: no distance map");
+
+    let (same, none) = ask(0);
     assert_eq!(same, dead);
-    assert!(more > analyses && left == 0, "{more} analyses, {left} bytes left");
+    assert_eq!((none.analyses(), none.cached_bytes()), (2 * histories.len() as i64, 0));
+
+    // A lower limit takes hold with a trim. The shared maps stay.
+    all.set_cache_limit(0);
+    assert_eq!(all.cached_bytes(), kept);
+    all.trim();
+    assert!((1..kept).contains(&all.cached_bytes()), "{} of {kept} bytes left", all.cached_bytes());
+    all.clear();
+    assert!(all.shared_maps() > 0 && all.analyses() == 0);
 }
 
 /// Puts the solver's room into the state after `moves` and asks its NoWayOut.

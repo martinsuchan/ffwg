@@ -7,7 +7,7 @@
 //! *overrides*, not just the locale default: someone on a Czech machine who has
 //! set the separator to a comma gets a comma.
 
-/// The Windows locale settings results.csv follows.
+/// The Windows locale settings ff1-results.csv follows.
 pub struct WindowsLocale;
 
 impl WindowsLocale {

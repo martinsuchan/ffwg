@@ -1,6 +1,6 @@
 //! `ffsolve-rs solve <level> --layers` end to end (solver/docs/050): runs the
 //! built binary so the console text can be checked. Always `--no-record`, so
-//! solver/docs/results.csv is never touched.
+//! solver/docs/ff1-results.csv is never touched.
 
 use std::process::{Command, Output};
 

@@ -31,7 +31,7 @@ public sealed class MicroBaselineTests
 
     private static string BaselinePath => Path.Combine(MicroCorpus.SourceDir, "micro-baseline.csv");
 
-    /// <summary>Corpus levels A* proves optimal in a few seconds each (see results.csv).</summary>
+    /// <summary>Corpus levels A* proves optimal in a few seconds each (see ff1-results.csv).</summary>
     private static readonly string[] CorpusLevels = ["start", "wc", "noground", "submarine", "cannons", "wreck"];
 
     private sealed record Row(string Level, string Variant, string Status, int Length, long Expanded, int Stored);
