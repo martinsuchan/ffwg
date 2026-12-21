@@ -7,7 +7,7 @@ use ff2solve::improve::{FULL, Improver, Mode};
 use ff2solve::level::{Dir, load_all};
 use ff2solve::physics::{Outcome, Room, Rules, State};
 use ff2solve::search::{End, Finish, Options, Reach, Search};
-use ff2solve::solution;
+use ff2solve::{solution, store};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -222,6 +222,55 @@ fn improver_shortens_a_detour() {
         }
     }
     assert_eq!(path.len(), 59);
+}
+
+/// Windows searched are written to a file, and the next improver reads them. A file made for
+/// something else, or one to forget, is begun anew.
+#[test]
+fn improver_remembers_windows() {
+    let Some(level) = load_all().into_iter().find(|l| l.name == "CrabTutorial1") else {
+        return;
+    };
+    let moves = store::read(&store::folder(), &level).unwrap().moves;
+    let rules = Rules::new(Arc::new(level)).unwrap();
+    let codec = Codec::new(&rules).unwrap();
+    let file = std::env::temp_dir().join(format!("ff2-windows-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let lines = |kind: &str| {
+        let text = std::fs::read_to_string(&file).unwrap();
+        text.lines().filter(|l| l.starts_with(kind)).count()
+    };
+
+    let mut first = Improver::new(&rules, &codec, true);
+    assert_eq!(first.remember(&file, false).unwrap(), "none known");
+    let path = first.path(&moves).unwrap();
+    // The stored solution is a shortest one: no window has a shorter way.
+    assert!(first.pass(&path, FULL, 10_000, false).is_none());
+    let proven = lines("P ");
+    assert!(proven > 0 && lines("ff2solve windows ") == 1);
+
+    let mut second = Improver::new(&rules, &codec, true);
+    let said = second.remember(&file, false).unwrap();
+    assert!(said.starts_with(&format!("{proven} windows")), "{said}");
+    // Nothing new to write: all windows are known.
+    assert!(second.pass(&path, FULL, 10_000, false).is_none());
+    assert_eq!(lines("P "), proven);
+
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        text.replacen("ff2solve windows 1 ", "ff2solve windows 1 0", 1),
+    )
+    .unwrap();
+    let mut third = Improver::new(&rules, &codec, true);
+    assert!(third.remember(&file, false).unwrap().contains("begun anew"));
+    assert_eq!(lines(""), 1);
+
+    assert!(third.pass(&path, FULL, 10_000, false).is_none());
+    let mut fourth = Improver::new(&rules, &codec, true);
+    assert_eq!(fourth.remember(&file, true).unwrap(), "none known");
+    assert_eq!(lines(""), 1);
+    std::fs::remove_file(&file).unwrap();
 }
 
 /// In this room a fatal move can leave an item outside that still counts as placed. Finding the

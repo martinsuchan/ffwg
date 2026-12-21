@@ -12,8 +12,12 @@
 //! Items that can never move again (`stuck`) are walls for all distances. Which ones are stuck
 //! depends only on the layout, so each layout carries a tag naming its map of distances. The
 //! set of stuck items only grows, which keeps the bound consistent.
+//!
+//! Where a marked object has to be moved, nobody has a place to go. There `contact` counts
+//! the moves until something can happen to it.
 
 use crate::codec::Codec;
+use crate::contact::Contact;
 use crate::level::*;
 use crate::physics::{Rules, State};
 use crate::stuck::{StuckItems, bits};
@@ -79,6 +83,8 @@ pub struct Estimate<'a> {
     weaker: [u64; 3],
     /// Movers that must not have left: they have to end up in the goal area.
     needed: u64,
+    /// For the object that has to be moved.
+    contact: Option<Contact<'a>>,
 }
 
 /// Distance fields that many estimates of one room share.
@@ -102,6 +108,11 @@ impl Fields {
     }
 }
 
+fn has_crabs(rules: &Rules) -> bool {
+    let mut movers = rules.movers.iter();
+    movers.any(|m| m.species.is_some_and(Species::is_crab))
+}
+
 /// Makes the distances of critter `m` to each star, given those to its goal.
 fn to_stars(
     rules: &Rules,
@@ -110,6 +121,7 @@ fn to_stars(
     goal: &Distances,
     mut get: impl FnMut(Vec<i32>) -> Distances,
 ) -> (Vec<Distances>, Vec<u16>) {
+    let crabs = has_crabs(rules);
     let mut star = Vec::new();
     let mut star_goal = Vec::new();
     for s in &rules.stars {
@@ -123,6 +135,12 @@ fn to_stars(
             // next to the star.
             let near = [-1, 1, -rules.stride, rules.stride].map(|d| s.cell + d);
             from.extend(near.iter().filter(|&&p| codec.reachable(m, p)));
+        }
+        if crabs && !rules.is_fish(m) {
+            // A crab climbing a step first rises, with its load, and takes a star there, then
+            // goes to the side, all in one move. So it can end beside a place on the star.
+            let beside: Vec<i32> = from.iter().flat_map(|p| [p - 1, p + 1]).collect();
+            from.extend(beside.iter().filter(|&&p| codec.reachable(m, p)));
         }
         let on = from.iter().map(|&p| goal[p as usize]).min();
         star_goal.push(on.unwrap_or(u16::MAX));
@@ -143,10 +161,7 @@ fn distances(
     let fits = |p: i32| {
         blocked.is_empty() || !(rules.movers[m].cells.iter()).any(|&c| blocked[(p + c) as usize])
     };
-    let crabs = rules
-        .movers
-        .iter()
-        .any(|m| m.species.is_some_and(Species::is_crab));
+    let crabs = has_crabs(rules);
     let snail = rules.movers[m].species == Some(Species::Snail);
     let mut steps = vec![(-1, 0, 1), (1, 0, 1), (0, -1, 1), (0, 1, 1)];
     if !rules.is_fish(m) {
@@ -213,7 +228,7 @@ impl<'a> Estimate<'a> {
             numbers: Mutex::default(),
             most: MOST_MAPS.min(MOST_MAP_BYTES / (2 * words)),
         };
-        Self::build(
+        let mut e = Self::build(
             rules,
             codec,
             &mut shared,
@@ -222,7 +237,14 @@ impl<'a> Estimate<'a> {
             0,
             Vec::new(),
             on_stuck,
-        )
+        );
+        let marked: Vec<usize> = (0..rules.movers.len())
+            .filter(|&m| rules.is_goal(m))
+            .collect();
+        if level.goal == Goal::Move && marked.len() == 1 && marked[0] >= rules.critters {
+            e.contact = Some(Contact::new(rules, codec));
+        }
+        e
     }
 
     /// Estimate for getting the room into the state `to`.
@@ -355,12 +377,22 @@ impl<'a> Estimate<'a> {
             keep,
             stay,
             needed,
+            contact: None,
         }
     }
 
     /// Tag of the layout of `s`: which distances to use, given the items stuck there.
     pub fn tag(&self, s: &State) -> u32 {
         let stuck = self.items_stuck.find(self.rules, s);
+        match (self.map_number(s, stuck), &self.contact) {
+            (DEAD, _) => DEAD,
+            (n, None) => n,
+            (n, Some(contact)) => contact.number(s, stuck, n),
+        }
+    }
+
+    /// Number of the map for the stuck items of `s`.
+    fn map_number(&self, s: &State, stuck: u64) -> u32 {
         if stuck == 0 {
             return 0;
         }
@@ -433,6 +465,11 @@ impl<'a> Estimate<'a> {
         self.base.iter().enumerate().map(critter).collect()
     }
 
+    /// The bound for the object that has to be moved, if the room has one.
+    pub fn contact(&self) -> Option<&Contact<'a>> {
+        self.contact.as_ref()
+    }
+
     /// Distance of one mover to its goal, for tests.
     pub fn part(&self, s: &State, m: usize) -> Option<u32> {
         let f = self.base[m].as_ref().filter(|_| s.placed >> m & 1 != 0)?;
@@ -449,10 +486,25 @@ impl<'a> Estimate<'a> {
     /// At least this many moves are needed; `NEVER` if the aim cannot be reached any more.
     /// The tag is the one of the state's layout, or 0 for a quick look.
     pub fn of(&self, s: &State, tag: u32) -> u32 {
+        // Nobody has moved the marked object yet, or the room would be over.
+        let (moves, map) = match &self.contact {
+            None => (0, tag),
+            Some(_) if tag == 0 || tag == DEAD => (1, tag),
+            Some(contact) => {
+                let make = || {
+                    let stuck = self.items_stuck.find(self.rules, s);
+                    (stuck, self.map_number(s, stuck))
+                };
+                match contact.of(s, tag, make) {
+                    (Some(moves), map) => (moves, map),
+                    (None, _) => return NEVER,
+                }
+            }
+        };
         let fields = match &self.on_stuck {
-            _ if tag == 0 => &self.base,
-            OnStuck::Walls { maps, .. } if tag != DEAD => maps[tag as usize].get().unwrap(),
-            _ => return NEVER,
+            _ if map == DEAD => return NEVER,
+            OnStuck::Walls { maps, .. } if map != 0 => maps[map as usize].get().unwrap(),
+            _ => &self.base,
         };
         if self.keep & !s.stars != 0
             || self.needed & !s.placed != 0
@@ -473,7 +525,7 @@ impl<'a> Estimate<'a> {
                 *w += d * (set >> m & 1) as u32;
             }
         }
-        let mut base = sum;
+        let mut base = sum.max(moves);
         for m in bits(s.placed & (self.critters | self.items) & !self.alone) {
             let d = goal(m);
             if d == NEVER {

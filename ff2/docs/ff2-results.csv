@@ -1,113 +1,113 @@
-#,chapter,room,best,bundled,our,width,height,items,stars,critters,small fish,big fish,small crab,big crab,seahorse,turtle,snail,proven,bound,bound %,expanded,stored,time,memory,status
-1,Fischwagen,Meet Agent Guppy,23,23,23,19,20,2,0,1,1,0,0,0,0,0,0,yes,23,100.0,120,120,0.0 s,2 MB,proven shortest
-2,Fischwagen,Meet Agent Flounder,68,68,68,22,20,2,0,2,1,1,0,0,0,0,0,yes,68,100.0,12346,12346,0.0 s,3 MB,proven shortest
-3,Fischwagen,Steel Pipes,79,79,79,23,20,4,0,2,1,1,0,0,0,0,0,yes,79,100.0,120266,120266,0.0 s,4 MB,proven shortest
-4,Fischwagen,A Trap,51,51,51,18,20,3,0,2,1,1,0,0,0,0,0,yes,51,100.0,10307,10307,0.0 s,3 MB,proven shortest
-5,Fischwagen,Out of the Fischwagen,60,60,60,24,20,3,0,2,1,1,0,0,0,0,0,yes,60,100.0,114670,114670,0.0 s,4 MB,proven shortest
-6,Sunken City,King Crab's Office,131,133,131,35,18,7,0,2,1,1,0,0,0,0,0,yes,131,100.0,2972085,2972085,0.5 s,55 MB,proven shortest
-7,Sunken City,Enter the Dungeon,85,85,85,25,18,2,0,2,1,1,0,0,0,0,0,yes,85,100.0,173716,173716,0.0 s,4 MB,proven shortest
-8,Sunken City,Pickle Barrel,162,162,162,30,18,3,1,2,1,1,0,0,0,0,0,yes,162,100.0,2763322,2763322,0.4 s,49 MB,proven shortest
-9,Sunken City,Cellars,388,388,388,36,23,10,3,2,1,1,0,0,0,0,0,no,188,48.5,178366769,225297413,~> 100 years,~> 1 PB,equals the record
-10,Sunken City,Rescue the Little Crab,139,139,139,23,20,6,0,2,1,1,0,0,0,0,0,yes,139,100.0,1821245,1821245,0.4 s,37 MB,proven shortest
-11,Sunken City,Meet Virgil,59,59,59,24,20,5,0,1,0,0,1,0,0,0,0,yes,59,100.0,149,149,0.0 s,3 MB,proven shortest
-12,Sunken City,Let's Do That Again!,69,69,69,24,20,12,0,1,0,0,1,0,0,0,0,yes,69,100.0,289,289,0.0 s,3 MB,proven shortest
-13,Sunken City,Virgil and Flounder,147,147,147,29,15,4,1,2,0,1,1,0,0,0,0,yes,147,100.0,62861,62861,0.1 s,4 MB,proven shortest
-14,Sunken City,Pushing Virgil Around,82,82,82,26,15,5,0,3,1,1,1,0,0,0,0,yes,82,100.0,278512,278512,0.1 s,9 MB,proven shortest
-15,Sunken City,Virgil and Guppy,83,83,83,24,11,3,1,2,1,0,1,0,0,0,0,yes,83,100.0,963811,963811,0.2 s,20 MB,proven shortest
-16,Sunken City,Split Level,127,127,127,26,20,6,0,3,1,1,1,0,0,0,0,yes,127,100.0,4078875,4078875,0.7 s,88 MB,proven shortest
-17,Sunken City,Seaweed,96,96,96,24,17,4,0,2,1,1,0,0,0,0,0,yes,96,100.0,1686223,1686223,0.3 s,35 MB,proven shortest
-18,Sunken City,Blocked Pipes,226,286,226,24,19,7,0,2,1,1,0,0,0,0,0,yes,226,100.0,85795420,85795420,13 s,1.5 GB,proven shortest
-19,Sunken City,Junction,154,154,154,29,20,22,0,2,1,1,0,0,0,0,0,no,146,94.8,826174853,981244548,~9.3 min,~43 GB,equals the record
-20,Sunken City,SCUBA-Diving Dentists,244,244,244,30,15,8,0,2,1,1,0,0,0,0,0,no,154,63.1,239223183,262874495,~7.4 h,~3.3 TB,equals the record
-21,Sunken City,Stopper,202,260,218,35,22,5,0,2,1,1,0,0,0,0,0,no,87,43.1,213069263,299501342,~> 100 years,~> 1 PB,longer than the record
-22,Sunken City,Rescue Guppy,209,251,209,30,20,11,0,1,0,1,0,0,0,0,0,yes,209,100.0,273841063,273970850,50 s,5.2 GB,proven shortest
-23,Sunken City,Pipefitting,194,238,202,28,17,9,0,2,1,1,0,0,0,0,0,no,103,53.1,199592200,248177649,~356 days,~> 1 PB,longer than the record
-24,Sunken City,Water Gates,262,351,292,37,24,10,0,2,1,1,0,0,0,0,0,no,69,26.3,155215031,226305273,~> 100 years,~> 1 PB,longer than the record
-25,Sunken City,Two Hats,57,57,57,20,15,2,0,2,1,1,0,0,0,0,0,yes,57,100.0,23034,23034,0.0 s,3 MB,proven shortest
-26,Sunken City,Garden Wall,203,247,203,24,20,5,0,2,1,1,0,0,0,0,0,yes,203,100.0,721158936,735583921,2.5 min,13 GB,proven shortest
-27,Coral Reef,The Stingray,148,148,148,31,24,5,1,2,1,1,0,0,0,0,0,yes,148,100.0,1967092,1967092,0.5 s,42 MB,proven shortest
-28,Coral Reef,Veterans of the Great War,298,381,317,30,20,8,2,2,1,1,0,0,0,0,0,no,156,52.3,195651498,214487373,~7.7 days,~61 TB,longer than the record
-29,Coral Reef,Black Powder,177,181,177,27,20,11,4,2,1,1,0,0,0,0,0,no,94,53.1,175940197,215956210,~22 days,~220 TB,equals the record
-30,Coral Reef,Jewels of the Reef,326,346,326,32,21,12,3,2,1,1,0,0,0,0,0,no,154,47.2,184060423,214901944,~35 years,~> 1 PB,equals the record
-31,Coral Reef,Open Sesame,454,668,604,50,30,14,3,2,1,1,0,0,0,0,0,no,145,31.9,168163997,214920797,~> 100 years,~> 1 PB,longer than the record
-32,Coral Reef,Torpedo Boat,463,754,710,34,22,16,3,2,1,1,0,0,0,0,0,no,161,34.8,146152328,181965824,~> 100 years,~> 1 PB,longer than the record
-33,Coral Reef,The Surface,64,64,64,23,16,3,0,2,1,1,0,0,0,0,0,yes,64,100.0,61057,61057,0.0 s,4 MB,proven shortest
-34,Coral Reef,Submarine,86,86,86,37,15,6,0,2,1,1,0,0,0,0,0,yes,86,100.0,125858,125858,0.1 s,4 MB,proven shortest
-35,Coral Reef,Evidence,162,168,162,32,14,5,0,2,1,1,0,0,0,0,0,yes,162,100.0,6436372,6436372,1.1 s,107 MB,proven shortest
-36,Coral Reef,Rescue the Seahorse,275,683,451,34,24,8,1,2,1,1,0,0,0,0,0,no,71,25.8,140080558,186356291,~> 100 years,~> 1 PB,longer than the record
-37,Coral Reef,Meet the Baby Seahorse,107,107,107,27,18,7,0,2,1,0,0,0,1,0,0,yes,107,100.0,70706,70706,0.0 s,4 MB,proven shortest
-38,Coral Reef,Fragile Cargo,233,233,233,27,20,9,1,2,1,0,0,0,1,0,0,yes,233,100.0,35817893,35817893,6.1 s,689 MB,proven shortest
-39,Coral Reef,Looming Threat,351,487,400,34,24,13,1,3,1,1,0,0,1,0,0,no,179,51.0,180740693,203849297,~3.3 years,~> 1 PB,longer than the record
-40,Junkyard,Junk,271,339,281,35,30,9,1,3,1,1,1,0,0,0,0,no,54,19.9,151839218,214854940,~> 100 years,~> 1 PB,longer than the record
-41,Junkyard,Rescue the Snail,207,515,305,30,22,8,1,3,1,1,1,0,0,0,0,no,72,34.8,132101500,172840454,~> 100 years,~> 1 PB,longer than the record
-42,Junkyard,Meet the Snail,75,75,75,27,12,6,0,2,0,1,0,0,0,0,1,yes,75,100.0,10376,10376,0.0 s,3 MB,proven shortest
-43,Junkyard,Cool Flashlight,221,444,265,30,23,6,0,3,0,1,1,0,0,0,1,no,176,79.6,833375587,947523365,~3.1 h,~862 GB,longer than the record
-44,Junkyard,Rescue the Other Snail,116,283,116,21,12,5,0,2,1,0,0,0,0,0,1,yes,116,100.0,6940063,6940063,1.1 s,152 MB,proven shortest
-45,Junkyard,Pistons,151,188,151,20,20,4,1,3,1,0,0,0,0,0,2,yes,151,100.0,8269156,8269156,1.8 s,176 MB,proven shortest
-46,Junkyard,Bonsai,140,254,140,31,19,11,1,2,1,0,0,0,0,0,1,yes,140,100.0,143354427,143354427,27 s,2.7 GB,proven shortest
-47,Junkyard,Dumped Snowmen,232,243,233,27,18,9,1,2,1,0,1,0,0,0,0,no,140,60.3,189150703,204841312,~2.5 h,~782 GB,longer than the record
-48,Junkyard,Pearls of Wisdom,285,360,285,30,20,15,1,2,0,1,1,0,0,0,0,yes,285,100.0,715311946,771658190,3.2 min,14 GB,proven shortest
-49,Junkyard,Pirate Ship,119,141,119,43,26,12,0,1,0,0,1,0,0,0,0,yes,119,100.0,19893141,19893141,3.1 s,415 MB,proven shortest
-50,Junkyard,The UFO,292,373,313,51,22,5,1,3,1,1,1,0,0,0,0,no,94,32.2,170959499,206067547,~> 100 years,~> 1 PB,longer than the record
-51,Tropical Islands,Parked Too Close,207,257,218,35,23,8,0,4,1,1,1,0,1,0,0,no,119,57.5,140951192,180671396,~60 days,~488 TB,longer than the record
-52,Tropical Islands,Serpent of Hanoi,346,760,346,39,14,7,0,2,1,0,1,0,0,0,0,yes,346,100.0,1849835,1849835,0.7 s,43 MB,proven shortest
-53,Tropical Islands,Parrot the Guardian,201,240,201,29,22,4,1,2,1,0,1,0,0,0,0,yes,201,100.0,106645207,106645207,21 s,1.7 GB,proven shortest
-54,Tropical Islands,Get the Computer,322,1083,529,31,26,8,1,3,1,1,1,0,0,0,0,no,59,18.3,109267933,127590290,~> 100 years,~> 1 PB,longer than the record
-55,Tropical Islands,Seaweed Squishers,301,1203,611,32,30,28,2,1,0,0,0,0,1,0,0,no,74,24.6,124883759,170668981,~> 100 years,~> 1 PB,longer than the record
-56,Tropical Islands,Temple Guards,84,84,84,42,21,15,0,1,0,0,0,0,1,0,0,yes,84,100.0,6590704,6590704,0.6 s,118 MB,proven shortest
-57,Tropical Islands,Rescue King Crab,249,511,382,33,24,11,1,2,0,1,1,0,0,0,0,no,99,39.8,124922249,152424149,~18 years,~> 1 PB,longer than the record
-58,Tropical Islands,Meet King Crab,61,61,61,26,19,4,0,1,0,0,0,1,0,0,0,yes,61,100.0,832,832,0.0 s,3 MB,proven shortest
-59,Tropical Islands,Stairway to Freedom,165,393,165,22,16,4,0,2,1,0,0,1,0,0,0,yes,165,100.0,672259213,732016892,2.5 min,13 GB,proven shortest
-60,Tropical Islands,Crab Brothers,152,165,152,26,15,10,1,2,0,0,1,1,0,0,0,yes,152,100.0,11026964,11026964,2.5 s,209 MB,proven shortest
-61,Tropical Islands,The Bridge,200,1188,471,41,21,4,0,3,1,0,1,1,0,0,0,no,88,44.0,140558952,178215377,~7.5 years,~> 1 PB,longer than the record
-62,Tropical Islands,Beach Front Property,110,126,110,50,28,3,0,2,1,0,0,1,0,0,0,yes,110,100.0,1003825,1003825,0.2 s,21 MB,proven shortest
-63,Ross Ice Shelf,The Ice,17,17,17,16,20,2,0,1,1,0,0,0,0,0,0,yes,17,100.0,31,31,0.0 s,1 MB,proven shortest
-64,Ross Ice Shelf,Upside Down,47,47,47,23,20,5,0,2,1,1,0,0,0,0,0,yes,47,100.0,3036,3036,0.0 s,3 MB,proven shortest
-65,Ross Ice Shelf,Dangerous Ice,66,66,66,26,20,4,0,2,1,1,0,0,0,0,0,yes,66,100.0,12016,12016,0.0 s,3 MB,proven shortest
-66,Ross Ice Shelf,Guppy's Puzzle,185,234,186,29,20,14,0,1,1,0,0,0,0,0,0,no,125,67.6,180065893,246957196,~12 h,~6.5 TB,longer than the record
-67,Ross Ice Shelf,The Last Voyage,114,114,114,37,24,11,0,2,1,1,0,0,0,0,0,yes,114,100.0,144572481,144572481,27 s,2.8 GB,proven shortest
-68,Ross Ice Shelf,Heavy Weapons,194,204,194,29,22,12,1,2,1,1,0,0,0,0,0,no,122,62.9,157015543,193679869,~4.1 days,~32 TB,equals the record
-69,Ross Ice Shelf,Ice Machine,348,362,348,37,29,14,1,2,1,1,0,0,0,0,0,no,106,30.5,218124918,252132378,~> 100 years,~> 1 PB,equals the record
-70,Ross Ice Shelf,Three Pack,89,89,89,27,10,9,0,2,1,1,0,0,0,0,0,no,62,69.7,764419407,1005569032,~27 h,~7.3 TB,equals the record
-71,Ross Ice Shelf,The Hatch,163,937,471,32,21,12,1,2,1,1,0,0,0,0,0,no,72,44.2,147658470,249218822,~> 100 years,~> 1 PB,longer than the record
-72,Treasure,The Treasure Room,565,2499,1644,41,45,22,5,5,1,1,1,1,1,0,0,no,106,18.8,87015141,154584349,~> 100 years,~> 1 PB,longer than the record
-73,UFO,Enter the UFO,283,723,531,35,27,12,1,4,1,1,1,1,0,0,0,no,86,30.4,124336015,186652283,~> 100 years,~> 1 PB,longer than the record
-74,UFO,Lasers,198,200,198,30,20,13,1,2,1,1,0,0,0,0,0,yes,198,100.0,459315,459315,0.2 s,11 MB,proven shortest
-75,UFO,Radioactivity,145,195,145,24,21,12,0,2,1,1,0,0,0,0,0,yes,145,100.0,5580215,5580215,1.3 s,104 MB,proven shortest
-76,UFO,Squiddy,490,523,500,43,32,16,1,4,1,1,1,1,0,0,0,no,81,16.5,77749512,98738785,~> 100 years,~> 1 PB,longer than the record
-77,UFO,Pipe of Damocles,88,101,88,19,20,6,0,2,1,1,0,0,0,0,0,yes,88,100.0,6591818,6591818,1.9 s,115 MB,proven shortest
-78,UFO,Armory,157,753,157,27,23,10,0,2,1,1,0,0,0,0,0,yes,157,100.0,86575801,86575801,39 s,1.7 GB,proven shortest
-79,UFO,What the heck is this?,511,679,626,41,27,28,2,3,1,1,1,0,0,0,0,no,60,11.7,39227181,64534806,~> 100 years,~> 1 PB,longer than the record
-80,UFO,Get the Aliens,818,,,41,31,16,2,3,1,1,0,1,0,0,0,no,83,10.1,75693208,94657209,~> 100 years,~> 1 PB,no solution
-81,UFO,Reactor,180,204,193,32,24,19,2,3,1,1,1,0,0,0,0,no,93,51.7,61867099,77081812,~82 days,~284 TB,longer than the record
-82,UFO,Guarded Corridors,220,358,220,30,21,8,0,2,0,1,1,0,0,0,0,yes,220,100.0,54609366,54609366,15 s,1.2 GB,proven shortest
-83,UFO,Trash Compactor,349,768,349,22,16,6,0,3,1,0,1,1,0,0,0,yes,349,100.0,306315062,307136515,1.5 min,5.7 GB,proven shortest
-84,Virtual Reality,Ghost in the Machine,302,584,302,24,30,10,0,2,1,1,0,0,0,0,0,yes,302,100.0,881527613,935999283,3.5 min,16 GB,proven shortest
-85,Virtual Reality,Heart,289,569,352,19,19,6,2,3,1,0,0,0,0,0,2,no,74,25.6,180744353,207323014,~> 100 years,~> 1 PB,longer than the record
-86,Virtual Reality,Compressed,72,119,72,15,11,5,0,5,1,1,1,0,0,0,2,yes,72,100.0,18006441,18006441,6.5 s,404 MB,proven shortest
-87,Virtual Reality,Shelby and Shelby,343,852,497,27,20,7,0,3,0,1,0,0,0,0,2,no,95,27.7,152399179,174977883,~> 100 years,~> 1 PB,longer than the record
-88,Virtual Reality,Tangled Pipes,314,1149,543,32,20,19,1,2,1,0,0,0,0,0,1,no,86,27.4,147777214,188250840,~> 100 years,~> 1 PB,longer than the record
-89,Virtual Reality,Get the Password,683,1563,1175,45,35,43,0,4,1,1,0,0,0,0,2,no,121,17.7,31554834,38372990,~> 100 years,~> 1 PB,longer than the record
-90,Virtual Reality,Pipe Puzzle,262,1235,875,46,36,18,0,2,1,1,0,0,0,0,0,no,98,37.4,116107415,194355476,~> 100 years,~> 1 PB,longer than the record
-91,Virtual Reality,Central Processing Unit,130,155,130,18,13,4,1,2,1,0,1,0,0,0,0,yes,130,100.0,938529,938529,0.3 s,20 MB,proven shortest
-92,Virtual Reality,The Bottle in the Bottle,269,496,335,36,17,7,2,2,0,1,0,0,1,0,0,no,85,31.6,142185471,186003442,~> 100 years,~> 1 PB,longer than the record
-93,Virtual Reality,Coils,60,72,60,20,11,6,0,2,1,0,0,0,1,0,0,yes,60,100.0,3650026,3650026,0.8 s,88 MB,proven shortest
-94,Virtual Reality,Memory Heap,190,605,174,17,11,8,1,2,1,0,0,0,0,0,1,yes,174,100.0,208406811,210080002,51 s,3.4 GB,"proven shortest, better than the record"
-95,Virtual Reality,Trash Bin,366,1368,648,24,21,11,1,3,0,1,1,0,1,0,0,no,81,22.1,106846132,141303009,~> 100 years,~> 1 PB,longer than the record
-96,Archives,Back to the Hatch,164,1009,456,32,21,13,1,4,1,0,1,0,0,0,2,no,32,19.5,72073711,139916681,~> 100 years,~> 1 PB,longer than the record
-97,Archives,Rescue Agent T,217,217,217,32,23,20,0,3,1,0,1,1,0,0,0,no,135,62.2,127840275,133820967,~1.3 h,~331 GB,equals the record
-98,Archives,Meet Agent T,43,43,43,27,20,5,0,1,0,0,0,0,0,1,0,yes,43,100.0,1942,1942,0.0 s,3 MB,proven shortest
-99,Archives,The Eel Room,403,607,455,29,24,13,0,2,0,0,0,0,1,1,0,no,115,28.5,109541223,145997728,~> 100 years,~> 1 PB,longer than the record
-100,Archives,Heavy Hitters,136,188,136,27,20,8,0,2,0,0,0,1,0,1,0,yes,136,100.0,15538879,15538879,5.2 s,328 MB,proven shortest
-101,Archives,Heavy Lifters,264,292,276,33,25,10,1,2,0,1,0,0,0,1,0,no,107,40.5,129202831,139593987,~2.2 years,~> 1 PB,longer than the record
-102,Archives,The Den,127,663,248,18,13,10,2,3,0,0,1,0,0,0,2,no,94,74.0,853371005,954511532,~2.9 h,~663 GB,longer than the record
-103,Archives,Ice Houses,338,,,35,30,13,2,3,1,1,1,0,0,0,0,no,137,40.5,119049126,147077670,~> 100 years,~> 1 PB,no solution
-104,Archives,Submarine Dock,449,,,40,25,6,1,2,1,1,0,0,0,0,0,no,205,45.7,107099072,122411238,~> 100 years,~> 1 PB,no solution
-105,Archives,Sea Vent,73,193,73,27,17,6,2,1,0,1,0,0,0,0,0,yes,73,100.0,464533,464533,0.1 s,10 MB,proven shortest
-106,Archives,Agent Virgil on Ice,226,255,226,18,21,9,0,2,1,0,1,0,0,0,0,yes,226,100.0,127592891,127592891,28 s,2.5 GB,proven shortest
-107,Archives,Get the Keycard,231,250,234,40,27,29,1,4,1,1,1,0,1,0,0,no,79,34.2,72699946,100300995,~> 100 years,~> 1 PB,longer than the record
-108,Laboratory,Enter the Lab,718,1550,1090,52,33,27,0,8,1,1,1,1,1,1,2,no,236,32.9,17412698,71046379,~> 100 years,~> 1 PB,longer than the record
-109,Laboratory,Botany Division,995,3008,1907,46,25,30,1,3,0,0,0,1,1,0,1,no,157,15.8,73114982,93893023,~> 100 years,~> 1 PB,longer than the record
-110,Laboratory,Genetics Division,1006,2248,2125,46,33,21,0,2,1,1,0,0,0,0,0,no,116,11.5,100461839,112962285,~> 100 years,~> 1 PB,longer than the record
-111,Laboratory,Zoology Division,573,936,780,42,36,34,2,3,0,0,1,0,0,1,1,no,112,19.5,53573812,76979894,~> 100 years,~> 1 PB,longer than the record
-112,The Übercritter,The Übercritter,351,400,387,55,41,15,4,8,1,1,1,1,1,1,2,no,69,19.7,20953018,69890031,~> 100 years,~> 1 PB,longer than the record
+#,chapter,room,best,bundled,width,height,items,stars,critters,small fish,big fish,small crab,big crab,seahorse,turtle,snail,proven,bound,bound %,method,expanded,stored,time,memory,status
+1,Fischwagen,Meet Agent Guppy,23,23,19,20,2,0,1,1,0,0,0,0,0,0,yes,23,100.0,A*,120,120,0.0 s,2 MB,proven shortest
+2,Fischwagen,Meet Agent Flounder,68,68,22,20,2,0,2,1,1,0,0,0,0,0,yes,68,100.0,A*,12346,12346,0.0 s,3 MB,proven shortest
+3,Fischwagen,Steel Pipes,79,79,23,20,4,0,2,1,1,0,0,0,0,0,yes,79,100.0,A*,120266,120266,0.0 s,4 MB,proven shortest
+4,Fischwagen,A Trap,51,51,18,20,3,0,2,1,1,0,0,0,0,0,yes,51,100.0,A*,10307,10307,0.0 s,3 MB,proven shortest
+5,Fischwagen,Out of the Fischwagen,60,60,24,20,3,0,2,1,1,0,0,0,0,0,yes,60,100.0,A*,114670,114670,0.0 s,4 MB,proven shortest
+6,Sunken City,King Crab's Office,131,131,35,18,7,0,2,1,1,0,0,0,0,0,yes,131,100.0,A*,2972085,2972085,0.5 s,55 MB,proven shortest
+7,Sunken City,Enter the Dungeon,85,85,25,18,2,0,2,1,1,0,0,0,0,0,yes,85,100.0,A*,173716,173716,0.0 s,4 MB,proven shortest
+8,Sunken City,Pickle Barrel,162,162,30,18,3,1,2,1,1,0,0,0,0,0,yes,162,100.0,A*,2763322,2763322,0.4 s,49 MB,proven shortest
+9,Sunken City,Cellars,388,388,36,23,10,3,2,1,1,0,0,0,0,0,no,188,48.5,A*,178366769,225297413,~> 100 years,~> 1 PB,equals the record
+10,Sunken City,Rescue the Little Crab,139,139,23,20,6,0,2,1,1,0,0,0,0,0,yes,139,100.0,A*,1821245,1821245,0.4 s,37 MB,proven shortest
+11,Sunken City,Meet Virgil,59,59,24,20,5,0,1,0,0,1,0,0,0,0,yes,59,100.0,A*,149,149,0.0 s,3 MB,proven shortest
+12,Sunken City,Let's Do That Again!,69,69,24,20,12,0,1,0,0,1,0,0,0,0,yes,69,100.0,A*,289,289,0.0 s,3 MB,proven shortest
+13,Sunken City,Virgil and Flounder,147,147,29,15,4,1,2,0,1,1,0,0,0,0,yes,147,100.0,A*,62861,62861,0.1 s,4 MB,proven shortest
+14,Sunken City,Pushing Virgil Around,82,82,26,15,5,0,3,1,1,1,0,0,0,0,yes,82,100.0,A*,278512,278512,0.1 s,9 MB,proven shortest
+15,Sunken City,Virgil and Guppy,83,83,24,11,3,1,2,1,0,1,0,0,0,0,yes,83,100.0,A*,963811,963811,0.2 s,20 MB,proven shortest
+16,Sunken City,Split Level,127,127,26,20,6,0,3,1,1,1,0,0,0,0,yes,127,100.0,A*,4078875,4078875,0.7 s,88 MB,proven shortest
+17,Sunken City,Seaweed,96,96,24,17,4,0,2,1,1,0,0,0,0,0,yes,96,100.0,A*,1686223,1686223,0.3 s,35 MB,proven shortest
+18,Sunken City,Blocked Pipes,226,226,24,19,7,0,2,1,1,0,0,0,0,0,yes,226,100.0,A*,85795420,85795420,13 s,1.5 GB,proven shortest
+19,Sunken City,Junction,154,154,29,20,22,0,2,1,1,0,0,0,0,0,yes,154,100.0,layers,1620454264,1620454264,3.9 min,12 GB,proven shortest
+20,Sunken City,SCUBA-Diving Dentists,244,244,30,15,8,0,2,1,1,0,0,0,0,0,no,154,63.1,A*,239223183,262874495,~7.4 h,~3.3 TB,equals the record
+21,Sunken City,Stopper,202,218,35,22,5,0,2,1,1,0,0,0,0,0,no,87,43.1,A*,213069263,299501342,~> 100 years,~> 1 PB,longer than the record
+22,Sunken City,Rescue Guppy,209,209,30,20,11,0,1,0,1,0,0,0,0,0,yes,209,100.0,A*,273841063,273970850,50 s,5.2 GB,proven shortest
+23,Sunken City,Pipefitting,194,202,28,17,9,0,2,1,1,0,0,0,0,0,no,103,53.1,A*,199592200,248177649,~356 days,~> 1 PB,longer than the record
+24,Sunken City,Water Gates,262,292,37,24,10,0,2,1,1,0,0,0,0,0,no,69,26.3,A*,155215031,226305273,~> 100 years,~> 1 PB,longer than the record
+25,Sunken City,Two Hats,57,57,20,15,2,0,2,1,1,0,0,0,0,0,yes,57,100.0,A*,23034,23034,0.0 s,3 MB,proven shortest
+26,Sunken City,Garden Wall,203,203,24,20,5,0,2,1,1,0,0,0,0,0,yes,203,100.0,A*,721158936,735583921,2.5 min,13 GB,proven shortest
+27,Coral Reef,The Stingray,148,148,31,24,5,1,2,1,1,0,0,0,0,0,yes,148,100.0,A*,1967092,1967092,0.5 s,42 MB,proven shortest
+28,Coral Reef,Veterans of the Great War,298,317,30,20,8,2,2,1,1,0,0,0,0,0,no,156,52.3,A*,195651498,214487373,~7.7 days,~61 TB,longer than the record
+29,Coral Reef,Black Powder,177,177,27,20,11,4,2,1,1,0,0,0,0,0,no,94,53.1,A*,175940197,215956210,~22 days,~220 TB,equals the record
+30,Coral Reef,Jewels of the Reef,326,326,32,21,12,3,2,1,1,0,0,0,0,0,no,154,47.2,A*,184060423,214901944,~35 years,~> 1 PB,equals the record
+31,Coral Reef,Open Sesame,454,604,50,30,14,3,2,1,1,0,0,0,0,0,no,145,31.9,A*,168163997,214920797,~> 100 years,~> 1 PB,longer than the record
+32,Coral Reef,Torpedo Boat,463,710,34,22,16,3,2,1,1,0,0,0,0,0,no,161,34.8,A*,146152328,181965824,~> 100 years,~> 1 PB,longer than the record
+33,Coral Reef,The Surface,64,64,23,16,3,0,2,1,1,0,0,0,0,0,yes,64,100.0,A*,61057,61057,0.0 s,4 MB,proven shortest
+34,Coral Reef,Submarine,86,86,37,15,6,0,2,1,1,0,0,0,0,0,yes,86,100.0,A*,125858,125858,0.1 s,4 MB,proven shortest
+35,Coral Reef,Evidence,162,162,32,14,5,0,2,1,1,0,0,0,0,0,yes,162,100.0,A*,6436372,6436372,1.1 s,107 MB,proven shortest
+36,Coral Reef,Rescue the Seahorse,275,451,34,24,8,1,2,1,1,0,0,0,0,0,no,71,25.8,A*,140080558,186356291,~> 100 years,~> 1 PB,longer than the record
+37,Coral Reef,Meet the Baby Seahorse,107,107,27,18,7,0,2,1,0,0,0,1,0,0,yes,107,100.0,A*,70706,70706,0.0 s,4 MB,proven shortest
+38,Coral Reef,Fragile Cargo,233,233,27,20,9,1,2,1,0,0,0,1,0,0,yes,233,100.0,A*,35817893,35817893,6.1 s,689 MB,proven shortest
+39,Coral Reef,Looming Threat,351,400,34,24,13,1,3,1,1,0,0,1,0,0,no,179,51.0,A*,180740693,203849297,~3.3 years,~> 1 PB,longer than the record
+40,Junkyard,Junk,271,281,35,30,9,1,3,1,1,1,0,0,0,0,no,54,19.9,A*,151839218,214854940,~> 100 years,~> 1 PB,longer than the record
+41,Junkyard,Rescue the Snail,207,305,30,22,8,1,3,1,1,1,0,0,0,0,no,72,34.8,A*,132101500,172840454,~> 100 years,~> 1 PB,longer than the record
+42,Junkyard,Meet the Snail,75,75,27,12,6,0,2,0,1,0,0,0,0,1,yes,75,100.0,A*,10376,10376,0.0 s,3 MB,proven shortest
+43,Junkyard,Cool Flashlight,221,265,30,23,6,0,3,0,1,1,0,0,0,1,no,176,79.6,A*,833375587,947523365,~3.1 h,~862 GB,longer than the record
+44,Junkyard,Rescue the Other Snail,116,116,21,12,5,0,2,1,0,0,0,0,0,1,yes,116,100.0,A*,6940063,6940063,1.1 s,152 MB,proven shortest
+45,Junkyard,Pistons,151,151,20,20,4,1,3,1,0,0,0,0,0,2,yes,151,100.0,A*,8269156,8269156,1.8 s,176 MB,proven shortest
+46,Junkyard,Bonsai,140,140,31,19,11,1,2,1,0,0,0,0,0,1,yes,140,100.0,A*,143354427,143354427,27 s,2.7 GB,proven shortest
+47,Junkyard,Dumped Snowmen,232,233,27,18,9,1,2,1,0,1,0,0,0,0,no,140,60.3,A*,189150703,204841312,~2.5 h,~782 GB,longer than the record
+48,Junkyard,Pearls of Wisdom,285,285,30,20,15,1,2,0,1,1,0,0,0,0,yes,285,100.0,A*,772209268,772209268,3.3 min,14 GB,proven shortest
+49,Junkyard,Pirate Ship,119,119,43,26,12,0,1,0,0,1,0,0,0,0,yes,119,100.0,A*,19893141,19893141,3.1 s,415 MB,proven shortest
+50,Junkyard,The UFO,292,313,51,22,5,1,3,1,1,1,0,0,0,0,no,94,32.2,A*,170959499,206067547,~> 100 years,~> 1 PB,longer than the record
+51,Tropical Islands,Parked Too Close,207,218,35,23,8,0,4,1,1,1,0,1,0,0,no,119,57.5,A*,140951192,180671396,~60 days,~488 TB,longer than the record
+52,Tropical Islands,Serpent of Hanoi,346,346,39,14,7,0,2,1,0,1,0,0,0,0,yes,346,100.0,A*,1849835,1849835,0.7 s,43 MB,proven shortest
+53,Tropical Islands,Parrot the Guardian,201,201,29,22,4,1,2,1,0,1,0,0,0,0,yes,201,100.0,A*,106645207,106645207,21 s,1.7 GB,proven shortest
+54,Tropical Islands,Get the Computer,322,529,31,26,8,1,3,1,1,1,0,0,0,0,no,59,18.3,A*,109267933,127590290,~> 100 years,~> 1 PB,longer than the record
+55,Tropical Islands,Seaweed Squishers,301,611,32,30,28,2,1,0,0,0,0,1,0,0,no,74,24.6,A*,124883759,170668981,~> 100 years,~> 1 PB,longer than the record
+56,Tropical Islands,Temple Guards,84,84,42,21,15,0,1,0,0,0,0,1,0,0,yes,84,100.0,A*,6590704,6590704,0.6 s,118 MB,proven shortest
+57,Tropical Islands,Rescue King Crab,249,382,33,24,11,1,2,0,1,1,0,0,0,0,no,99,39.8,A*,124922249,152424149,~18 years,~> 1 PB,longer than the record
+58,Tropical Islands,Meet King Crab,61,61,26,19,4,0,1,0,0,0,1,0,0,0,yes,61,100.0,A*,832,832,0.0 s,3 MB,proven shortest
+59,Tropical Islands,Stairway to Freedom,165,165,22,16,4,0,2,1,0,0,1,0,0,0,yes,165,100.0,A*,672259213,732016892,2.5 min,13 GB,proven shortest
+60,Tropical Islands,Crab Brothers,152,152,26,15,10,1,2,0,0,1,1,0,0,0,yes,152,100.0,A*,11026964,11026964,2.5 s,209 MB,proven shortest
+61,Tropical Islands,The Bridge,200,471,41,21,4,0,3,1,0,1,1,0,0,0,no,88,44.0,A*,140558952,178215377,~7.5 years,~> 1 PB,longer than the record
+62,Tropical Islands,Beach Front Property,110,110,50,28,3,0,2,1,0,0,1,0,0,0,yes,110,100.0,A*,1003825,1003825,0.2 s,21 MB,proven shortest
+63,Ross Ice Shelf,The Ice,17,17,16,20,2,0,1,1,0,0,0,0,0,0,yes,17,100.0,A*,31,31,0.0 s,1 MB,proven shortest
+64,Ross Ice Shelf,Upside Down,47,47,23,20,5,0,2,1,1,0,0,0,0,0,yes,47,100.0,A*,3036,3036,0.0 s,3 MB,proven shortest
+65,Ross Ice Shelf,Dangerous Ice,66,66,26,20,4,0,2,1,1,0,0,0,0,0,yes,66,100.0,A*,12016,12016,0.0 s,3 MB,proven shortest
+66,Ross Ice Shelf,Guppy's Puzzle,185,186,29,20,14,0,1,1,0,0,0,0,0,0,no,125,67.6,A*,180065893,246957196,~12 h,~6.5 TB,longer than the record
+67,Ross Ice Shelf,The Last Voyage,114,114,37,24,11,0,2,1,1,0,0,0,0,0,yes,114,100.0,A*,144572481,144572481,27 s,2.8 GB,proven shortest
+68,Ross Ice Shelf,Heavy Weapons,194,194,29,22,12,1,2,1,1,0,0,0,0,0,no,122,62.9,A*,157015543,193679869,~4.1 days,~32 TB,equals the record
+69,Ross Ice Shelf,Ice Machine,348,348,37,29,14,1,2,1,1,0,0,0,0,0,no,106,30.5,A*,218124918,252132378,~> 100 years,~> 1 PB,equals the record
+70,Ross Ice Shelf,Three Pack,89,89,27,10,9,0,2,1,1,0,0,0,0,0,no,62,69.7,A*,764419407,1005569032,~27 h,~7.3 TB,equals the record
+71,Ross Ice Shelf,The Hatch,163,471,32,21,12,1,2,1,1,0,0,0,0,0,no,72,44.2,A*,147658470,249218822,~> 100 years,~> 1 PB,longer than the record
+72,Treasure,The Treasure Room,565,1644,41,45,22,5,5,1,1,1,1,1,0,0,no,106,18.8,A*,87015141,154584349,~> 100 years,~> 1 PB,longer than the record
+73,UFO,Enter the UFO,283,531,35,27,12,1,4,1,1,1,1,0,0,0,no,86,30.4,A*,124336015,186652283,~> 100 years,~> 1 PB,longer than the record
+74,UFO,Lasers,198,198,30,20,13,1,2,1,1,0,0,0,0,0,yes,198,100.0,A*,459315,459315,0.2 s,11 MB,proven shortest
+75,UFO,Radioactivity,145,145,24,21,12,0,2,1,1,0,0,0,0,0,yes,145,100.0,A*,5580215,5580215,1.3 s,104 MB,proven shortest
+76,UFO,Squiddy,490,500,43,32,16,1,4,1,1,1,1,0,0,0,no,81,16.5,A*,77749512,98738785,~> 100 years,~> 1 PB,longer than the record
+77,UFO,Pipe of Damocles,88,88,19,20,6,0,2,1,1,0,0,0,0,0,yes,88,100.0,A*,6591818,6591818,1.9 s,115 MB,proven shortest
+78,UFO,Armory,157,157,27,23,10,0,2,1,1,0,0,0,0,0,yes,157,100.0,A*,86575801,86575801,39 s,1.7 GB,proven shortest
+79,UFO,What the heck is this?,511,626,41,27,28,2,3,1,1,1,0,0,0,0,no,60,11.7,A*,39227181,64534806,~> 100 years,~> 1 PB,longer than the record
+80,UFO,Get the Aliens,818,,41,31,16,2,3,1,1,0,1,0,0,0,no,83,10.1,A*,75693208,94657209,~> 100 years,~> 1 PB,no solution
+81,UFO,Reactor,180,193,32,24,19,2,3,1,1,1,0,0,0,0,no,93,51.7,A*,61867099,77081812,~82 days,~284 TB,longer than the record
+82,UFO,Guarded Corridors,220,220,30,21,8,0,2,0,1,1,0,0,0,0,yes,220,100.0,A*,54609366,54609366,15 s,1.2 GB,proven shortest
+83,UFO,Trash Compactor,349,349,22,16,6,0,3,1,0,1,1,0,0,0,yes,349,100.0,A*,306315062,307136515,1.5 min,5.7 GB,proven shortest
+84,Virtual Reality,Ghost in the Machine,302,302,24,30,10,0,2,1,1,0,0,0,0,0,yes,302,100.0,A*,881527613,935999283,3.5 min,16 GB,proven shortest
+85,Virtual Reality,Heart,289,352,19,19,6,2,3,1,0,0,0,0,0,2,no,74,25.6,A*,180744353,207323014,~> 100 years,~> 1 PB,longer than the record
+86,Virtual Reality,Compressed,72,72,15,11,5,0,5,1,1,1,0,0,0,2,yes,72,100.0,A*,18006441,18006441,6.5 s,404 MB,proven shortest
+87,Virtual Reality,Shelby and Shelby,343,497,27,20,7,0,3,0,1,0,0,0,0,2,no,95,27.7,A*,152399179,174977883,~> 100 years,~> 1 PB,longer than the record
+88,Virtual Reality,Tangled Pipes,314,543,32,20,19,1,2,1,0,0,0,0,0,1,no,86,27.4,A*,147777214,188250840,~> 100 years,~> 1 PB,longer than the record
+89,Virtual Reality,Get the Password,683,1175,45,35,43,0,4,1,1,0,0,0,0,2,no,121,17.7,A*,31554834,38372990,~> 100 years,~> 1 PB,longer than the record
+90,Virtual Reality,Pipe Puzzle,262,875,46,36,18,0,2,1,1,0,0,0,0,0,no,98,37.4,A*,116107415,194355476,~> 100 years,~> 1 PB,longer than the record
+91,Virtual Reality,Central Processing Unit,130,130,18,13,4,1,2,1,0,1,0,0,0,0,yes,130,100.0,A*,938529,938529,0.3 s,20 MB,proven shortest
+92,Virtual Reality,The Bottle in the Bottle,269,335,36,17,7,2,2,0,1,0,0,1,0,0,no,85,31.6,A*,142185471,186003442,~> 100 years,~> 1 PB,longer than the record
+93,Virtual Reality,Coils,60,60,20,11,6,0,2,1,0,0,0,1,0,0,yes,60,100.0,A*,3650026,3650026,0.8 s,88 MB,proven shortest
+94,Virtual Reality,Memory Heap,190,174,17,11,8,1,2,1,0,0,0,0,0,1,yes,174,100.0,A*,208406811,210080002,51 s,3.4 GB,"proven shortest, better than the record"
+95,Virtual Reality,Trash Bin,366,648,24,21,11,1,3,0,1,1,0,1,0,0,no,81,22.1,A*,106846132,141303009,~> 100 years,~> 1 PB,longer than the record
+96,Archives,Back to the Hatch,164,456,32,21,13,1,4,1,0,1,0,0,0,2,no,32,19.5,A*,72073711,139916681,~> 100 years,~> 1 PB,longer than the record
+97,Archives,Rescue Agent T,217,217,32,23,20,0,3,1,0,1,1,0,0,0,yes,217,100.0,layers,894268474,900589999,3.2 min,12 GB,proven shortest
+98,Archives,Meet Agent T,43,43,27,20,5,0,1,0,0,0,0,0,1,0,yes,43,100.0,A*,1942,1942,0.0 s,3 MB,proven shortest
+99,Archives,The Eel Room,403,455,29,24,13,0,2,0,0,0,0,1,1,0,no,115,28.5,A*,109541223,145997728,~> 100 years,~> 1 PB,longer than the record
+100,Archives,Heavy Hitters,136,136,27,20,8,0,2,0,0,0,1,0,1,0,yes,136,100.0,A*,15538879,15538879,5.2 s,328 MB,proven shortest
+101,Archives,Heavy Lifters,264,276,33,25,10,1,2,0,1,0,0,0,1,0,no,107,40.5,A*,129202831,139593987,~2.2 years,~> 1 PB,longer than the record
+102,Archives,The Den,127,248,18,13,10,2,3,0,0,1,0,0,0,2,no,94,74.0,A*,853371005,954511532,~2.9 h,~663 GB,longer than the record
+103,Archives,Ice Houses,338,,35,30,13,2,3,1,1,1,0,0,0,0,no,137,40.5,A*,119049126,147077670,~> 100 years,~> 1 PB,no solution
+104,Archives,Submarine Dock,449,,40,25,6,1,2,1,1,0,0,0,0,0,no,205,45.7,A*,107099072,122411238,~> 100 years,~> 1 PB,no solution
+105,Archives,Sea Vent,73,73,27,17,6,2,1,0,1,0,0,0,0,0,yes,73,100.0,A*,464533,464533,0.1 s,10 MB,proven shortest
+106,Archives,Agent Virgil on Ice,226,226,18,21,9,0,2,1,0,1,0,0,0,0,yes,226,100.0,A*,127592891,127592891,28 s,2.5 GB,proven shortest
+107,Archives,Get the Keycard,231,234,40,27,29,1,4,1,1,1,0,1,0,0,no,79,34.2,A*,72699946,100300995,~> 100 years,~> 1 PB,longer than the record
+108,Laboratory,Enter the Lab,718,1090,52,33,27,0,8,1,1,1,1,1,1,2,no,236,32.9,A*,17412698,71046379,~> 100 years,~> 1 PB,longer than the record
+109,Laboratory,Botany Division,995,1907,46,25,30,1,3,0,0,0,1,1,0,1,no,157,15.8,A*,73114982,93893023,~> 100 years,~> 1 PB,longer than the record
+110,Laboratory,Genetics Division,1006,2125,46,33,21,0,2,1,1,0,0,0,0,0,no,116,11.5,A*,100461839,112962285,~> 100 years,~> 1 PB,longer than the record
+111,Laboratory,Zoology Division,573,780,42,36,34,2,3,0,0,1,0,0,1,1,no,112,19.5,A*,53573812,76979894,~> 100 years,~> 1 PB,longer than the record
+112,The Übercritter,The Übercritter,351,387,55,41,15,4,8,1,1,1,1,1,1,2,no,69,19.7,A*,20953018,69890031,~> 100 years,~> 1 PB,longer than the record

@@ -492,13 +492,20 @@ impl<'a> Room<'a> {
         self.undo();
         let n = self.rules.critters;
         let all = (1u64 << n) - 1;
-        self.erase_all(all & self.state.placed);
-        self.state.pos[..n].copy_from_slice(pos);
-        self.state.stick[..n].copy_from_slice(stick);
-        self.state.placed = self.state.placed & !all | placed;
-        self.draw_all(placed);
+        let mut changed = self.state.placed & all ^ placed;
+        for m in 0..n {
+            changed |= ((self.state.pos[m] != pos[m]) as u64) << m;
+        }
+        self.erase_all(changed & self.state.placed);
+        let placed = self.state.placed & !all | placed;
+        // The base is the same state now, so it changes in the same way.
+        for s in [&mut self.state, &mut self.base] {
+            s.pos[..n].copy_from_slice(pos);
+            s.stick[..n].copy_from_slice(stick);
+            s.placed = placed;
+        }
+        self.draw_all(changed & placed);
         self.settle();
-        self.base.clone_from(&self.state);
     }
 
     fn difference(&self, s: &State) -> u64 {
@@ -1001,6 +1008,24 @@ impl<'a> Room<'a> {
         }
         self.falling |= moved;
         moved
+    }
+
+    /// Items of `s` that would fall or rise if there were no critters. The room is left with
+    /// the items only.
+    pub(crate) fn unsupported(&mut self, s: &State) -> u64 {
+        let mut items = s.clone();
+        items.placed &= !((1u64 << self.rules.critters) - 1);
+        self.load(&items);
+        self.falling = 0;
+        let down = self.gravity(Dir::Down);
+        self.falling = 0;
+        let up = if self.rules.floating == 0 {
+            0
+        } else {
+            self.gravity(Dir::Up)
+        };
+        self.falling = 0;
+        down | up
     }
 
     /// Does the fall of `moved` kill a critter?

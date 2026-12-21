@@ -11,9 +11,15 @@
 //!
 //! Between the passes, moves of different critters are shuffled where that changes nothing. It
 //! costs no moves, and gives the next pass other windows.
+//!
+//! What was searched can be kept in a file (`remember`), so that the next run does not search the
+//! same windows again: those with no shorter way, and those a search of so many states could not
+//! finish. A window is known by its first and last state and its length. Windows of the modes that
+//! keep to the plan also by the states in between, since the plan is what they search.
 
 use crate::codec::{Codec, hash_bytes, mix};
 use crate::estimate::{Estimate, Fields};
+use crate::level::Dir;
 use crate::memory::MemoryGuard;
 use crate::near::Near;
 use crate::physics::{Outcome, Room, Rules, State};
@@ -22,6 +28,9 @@ use crate::solution::Move;
 use rayon::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::Write;
+use std::path::Path as FilePath;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
@@ -43,6 +52,40 @@ pub const FULL: Mode = Mode {
     weight: 4,
 };
 
+impl Mode {
+    /// Does a window of this mode depend on the states in between, not only on its ends?
+    fn keeps_to_plan(self) -> bool {
+        self.same_critters || self.near.is_some()
+    }
+
+    fn text(self) -> String {
+        let near = self.near.map_or("-".into(), |d| d.to_string());
+        format!("c{}n{near}w{}", self.same_critters as u8, self.weight)
+    }
+
+    fn parse(text: &str) -> Option<Mode> {
+        let (c, rest) = text.strip_prefix('c')?.split_once('n')?;
+        let (near, weight) = rest.split_once('w')?;
+        Some(Mode {
+            same_critters: c == "1",
+            near: if near == "-" {
+                None
+            } else {
+                Some(near.parse().ok()?)
+            },
+            weight: weight.parse().ok()?,
+        })
+    }
+}
+
+/// Raise when the rules or the bounds change in a way the fingerprint of a room may miss: the
+/// files of windows searched before are then made anew.
+const WINDOWS_VERSION: u64 = 1;
+
+/// A window by its first state: the last state, the length and, for a mode that keeps to the plan,
+/// the hash of all states (`Path::span`); 0 otherwise.
+type Far = (u64, u32, u64);
+
 #[derive(Clone)]
 pub struct Path {
     pub moves: Vec<Move>,
@@ -50,6 +93,8 @@ pub struct Path {
     states: Vec<State>,
     /// Hash of each state, and 0 for the end.
     keys: Vec<u64>,
+    /// `prefix[i]`: hash of the keys before `i`, to give the hash of any span at once.
+    prefix: Vec<u64>,
     /// Stars not collected at the end.
     pub last_stars: u64,
 }
@@ -62,7 +107,34 @@ impl Path {
     pub fn is_empty(&self) -> bool {
         self.moves.is_empty()
     }
+
+    /// Hash of the keys of the states `from..=to`.
+    fn span(&self, from: usize, to: usize) -> u64 {
+        let mut power = 1u64;
+        let mut base = SPAN_BASE;
+        let mut n = to + 1 - from;
+        while n > 0 {
+            if n & 1 != 0 {
+                power = power.wrapping_mul(base);
+            }
+            base = base.wrapping_mul(base);
+            n >>= 1;
+        }
+        mix(self.prefix[to + 1].wrapping_sub(self.prefix[from].wrapping_mul(power))) | 1
+    }
+
+    /// The window `from..to` as `Far`.
+    fn far(&self, from: usize, to: usize, mode: Mode) -> Far {
+        let span = if mode.keeps_to_plan() {
+            self.span(from, to)
+        } else {
+            0
+        };
+        (self.keys[to], (to - from) as u32, span)
+    }
 }
+
+const SPAN_BASE: u64 = 0x9e37_79b9_7f4a_7c15;
 
 struct Gain {
     from: usize,
@@ -80,7 +152,8 @@ impl Gain {
 enum Window {
     Shorter(Vec<Move>),
     Proven,
-    Unknown,
+    /// The search stopped. True if it took all the states it was given.
+    Unknown(bool),
 }
 
 pub struct Improver<'a> {
@@ -93,10 +166,15 @@ pub struct Improver<'a> {
     pub guard: Option<&'a MemoryGuard>,
     pub deadline: Option<Instant>,
     /// Windows known to have no shorter way, by mode and the hash of the first state.
-    proven: HashMap<(Mode, u64), Vec<u64>>,
+    proven: HashMap<(Mode, u64), Vec<Far>>,
+    /// Windows where a search took all the states it was given, and the most it was given.
+    stopped: HashMap<(Mode, u64, Far), usize>,
     /// Usual length of a window that can be searched, by mode and budget.
     usual: HashMap<(Mode, usize), usize>,
     seed: u64,
+    /// Where what is searched is written down, and what waits to be.
+    file: Option<File>,
+    unwritten: Vec<String>,
 }
 
 impl<'a> Improver<'a> {
@@ -112,9 +190,137 @@ impl<'a> Improver<'a> {
             guard: None,
             deadline: None,
             proven: HashMap::new(),
+            stopped: HashMap::new(),
             usual: HashMap::new(),
             seed: 1,
+            file: None,
+            unwritten: Vec::new(),
         }
+    }
+
+    /// Reads the windows searched before from this file, and writes the new ones to it. A file
+    /// made for other rules, bounds or another room is begun anew, and so it is with `forget`.
+    /// Says what was read.
+    pub fn remember(&mut self, path: &FilePath, forget: bool) -> Result<String, String> {
+        let head = format!(
+            "ff2solve windows {WINDOWS_VERSION} {:016x}",
+            self.fingerprint()
+        );
+        let err = |e: std::io::Error| format!("{}: {e}", path.display());
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let (mut proven, mut stopped) = (0, 0);
+        let said = match text.lines().next() {
+            Some(first) if first == head && !forget => {
+                for line in text.lines().skip(1) {
+                    match self.read_line(line) {
+                        Some('P') => proven += 1,
+                        Some('S') => stopped += 1,
+                        _ => {}
+                    }
+                }
+                format!("{proven} windows with no shorter way, {stopped} too large")
+            }
+            Some(_) if !forget => "rules, bounds or room changed: begun anew".into(),
+            _ => "none known".into(),
+        };
+        if text.lines().next() != Some(head.as_str()) || forget {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(err)?;
+            }
+            std::fs::write(path, head + "\n").map_err(err)?;
+        }
+        let file = File::options().append(true).open(path).map_err(err)?;
+        self.file = Some(file);
+        Ok(said)
+    }
+
+    /// Takes one line of a file of windows; returns its kind if it is fine.
+    fn read_line(&mut self, line: &str) -> Option<char> {
+        let words: Vec<&str> = line.split(' ').collect();
+        let hex = |i: usize| u64::from_str_radix(words.get(i)?, 16).ok();
+        let number = |i: usize| words.get(i)?.parse::<usize>().ok();
+        let kind = words.first()?.chars().next()?;
+        let mode = Mode::parse(words.get(1)?)?;
+        match (kind, words.len()) {
+            ('P' | 'S', _) => {
+                let (from, far) = (hex(2)?, (hex(3)?, number(4)? as u32, hex(5)?));
+                if kind == 'P' {
+                    self.proven.entry((mode, from)).or_default().push(far);
+                } else {
+                    let most = self.stopped.entry((mode, from, far)).or_default();
+                    *most = (*most).max(number(6)?);
+                }
+            }
+            ('L', 4) => {
+                self.usual.insert((mode, number(2)?), number(3)?);
+            }
+            _ => return None,
+        }
+        Some(kind)
+    }
+
+    /// Writes down the lines waiting.
+    fn write(&mut self) {
+        if let Some(file) = &mut self.file
+            && !self.unwritten.is_empty()
+        {
+            let text = self.unwritten.concat();
+            if let Err(e) = file.write_all(text.as_bytes()) {
+                eprintln!("{}: windows not written: {e}", self.rules.level.name);
+                self.file = None;
+            }
+        }
+        self.unwritten.clear();
+    }
+
+    /// Notes a window with no shorter way.
+    fn note_proven(&mut self, mode: Mode, from: u64, far: Far) {
+        let list = self.proven.entry((mode, from)).or_default();
+        if !list.contains(&far) {
+            list.push(far);
+            let (to, len, span) = far;
+            let m = mode.text();
+            (self.unwritten).push(format!("P {m} {from:x} {to:x} {len} {span:x}\n"));
+        }
+    }
+
+    /// Notes a window too large for a search of `budget` states.
+    fn note_stopped(&mut self, mode: Mode, from: u64, far: Far, budget: usize) {
+        let most = self.stopped.entry((mode, from, far)).or_default();
+        if *most < budget {
+            *most = budget;
+            let (to, len, span) = far;
+            let m = mode.text();
+            (self.unwritten).push(format!("S {m} {from:x} {to:x} {len} {span:x} {budget}\n"));
+        }
+    }
+
+    /// What the windows depend on: the room, the rules and the bounds, as far as a fixed random
+    /// walk through the room shows them.
+    fn fingerprint(&self) -> u64 {
+        let rules = self.rules;
+        let mut h = mix(WINDOWS_VERSION ^ (self.all_stars as u64) << 8);
+        h = mix(h ^ hash_bytes(format!("{:?}", rules.level).as_bytes()));
+        let back = Estimate::toward(rules, self.codec, &mut Fields::default(), &rules.start);
+        let mut room = Room::new(rules);
+        let mut bytes = Vec::new();
+        let mut seed = 0x5eed_u64;
+        for _ in 0..2000 {
+            seed = seed.wrapping_add(SPAN_BASE);
+            let r = mix(seed);
+            let critter = (r % rules.critters as u64) as usize;
+            let outcome = room.step(critter, Dir::ALL[(r >> 32) as usize % 4]);
+            let s = &room.state;
+            h = mix(h ^ outcome as u64 ^ self.key(s, &mut bytes));
+            let finish = self.finish.of(s, self.finish.tag(s)) as u64;
+            h = mix(h ^ finish ^ (back.of(s, back.tag(s)) as u64) << 32);
+            if outcome == Outcome::Rest {
+                room.commit();
+            } else {
+                room.undo();
+            }
+        }
+        h
     }
 
     pub fn late(&self) -> bool {
@@ -162,6 +368,7 @@ impl<'a> Improver<'a> {
             moves: Vec::new(),
             states: Vec::new(),
             keys: Vec::new(),
+            prefix: Vec::new(),
             last_stars: 0,
         };
         let mut bytes = Vec::new();
@@ -177,6 +384,12 @@ impl<'a> Improver<'a> {
                     path.keys.push(0);
                     if self.all_stars && path.last_stars != 0 {
                         return Err("not all stars".into());
+                    }
+                    path.prefix = vec![0];
+                    for &k in &path.keys {
+                        let last = *path.prefix.last().unwrap();
+                        path.prefix
+                            .push(last.wrapping_mul(SPAN_BASE).wrapping_add(k));
                     }
                     return Ok(path);
                 }
@@ -303,7 +516,7 @@ impl<'a> Improver<'a> {
             match report.end {
                 End::Found(moves) => Window::Shorter(moves),
                 End::Exhausted => Window::Proven,
-                End::Stopped(_) => Window::Unknown,
+                End::Stopped(why) => Window::Unknown(why == "states"),
             }
         };
         if to == path.len() {
@@ -324,16 +537,15 @@ impl<'a> Improver<'a> {
     /// For each index the end of the longest known window from there or before that has no
     /// shorter way.
     fn reach(&self, path: &Path, mode: Mode) -> Vec<usize> {
-        let mut index: HashMap<u64, usize> = HashMap::new();
-        for (i, k) in path.keys.iter().enumerate() {
-            index.insert(*k, i);
-        }
         let mut out = vec![0; path.len()];
         let mut far = 0;
         for i in 0..path.len() {
             for m in [mode, FULL] {
-                for k in self.proven.get(&(m, path.keys[i])).into_iter().flatten() {
-                    far = far.max(index.get(k).copied().unwrap_or(0));
+                for &(k, len, span) in self.proven.get(&(m, path.keys[i])).into_iter().flatten() {
+                    let to = i + len as usize;
+                    if to <= path.len() && path.far(i, to, m) == (k, len, span) {
+                        far = far.max(to);
+                    }
                 }
             }
             out[i] = far;
@@ -352,8 +564,9 @@ impl<'a> Improver<'a> {
             .max()
             .map_or(16, |(_, len)| len);
         let starts: Vec<usize> = (0..n).step_by((usual / 4).max(1)).collect();
-        let one = |&from: &usize| -> (Vec<usize>, Option<Gain>) {
+        let one = |&from: &usize| -> (Vec<usize>, Vec<usize>, Option<Gain>) {
             let mut proven = Vec::new();
+            let mut stopped = Vec::new();
             let mut len = usual;
             let mut tries = 0;
             let mut too_long = usize::MAX;
@@ -373,9 +586,15 @@ impl<'a> Improver<'a> {
                     continue;
                 }
                 tries += 1;
-                match self.window(path, from, to, mode, budget, parallel) {
+                // Too large for this many states before.
+                let key = (mode, path.keys[from], path.far(from, to, mode));
+                let window = match self.stopped.get(&key) {
+                    Some(&most) if most >= budget => Window::Unknown(false),
+                    _ => self.window(path, from, to, mode, budget, parallel),
+                };
+                match window {
                     Window::Shorter(moves) => {
-                        return (proven, Some(Gain { from, to, moves }));
+                        return (proven, stopped, Some(Gain { from, to, moves }));
                     }
                     Window::Proven => {
                         proven.push(to);
@@ -387,7 +606,10 @@ impl<'a> Improver<'a> {
                             break;
                         }
                     }
-                    Window::Unknown => {
+                    Window::Unknown(full) => {
+                        if full {
+                            stopped.push(to);
+                        }
                         too_long = len;
                         if !proven.is_empty() || len <= 4 {
                             break;
@@ -396,7 +618,7 @@ impl<'a> Improver<'a> {
                     }
                 }
             }
-            (proven, None)
+            (proven, stopped, None)
         };
         let results: Vec<_> = if parallel {
             starts.iter().map(one).collect()
@@ -406,28 +628,30 @@ impl<'a> Improver<'a> {
 
         let mut gains = Vec::new();
         let (mut total, mut count) = (0, 0);
-        for (&from, (proven, gain)) in starts.iter().zip(results) {
+        for (&from, (proven, stopped, gain)) in starts.iter().zip(results) {
             if let Some(&to) = proven.last() {
                 total += to - from;
                 count += 1;
-                let key = (mode, path.keys[from]);
-                self.proven.entry(key).or_default().push(path.keys[to]);
+                self.note_proven(mode, path.keys[from], path.far(from, to, mode));
+            }
+            for to in stopped {
+                let far = path.far(from, to, mode);
+                self.note_stopped(mode, path.keys[from], far, budget);
             }
             gains.extend(gain);
         }
         if count > 0 {
-            self.usual
-                .insert((mode, budget), (total / count).clamp(8, 400));
+            let usual = (total / count).clamp(8, 400);
+            if self.usual.insert((mode, budget), usual) != Some(usual) {
+                (self.unwritten).push(format!("L {} {budget} {usual}\n", mode.text()));
+            }
         }
         if gains.is_empty() {
+            self.write();
             return None;
         }
         let gains = best_together(gains, n);
-        for g in gains.iter().filter(|_| mode.weight == 4) {
-            let key = (mode, path.keys[g.from]);
-            self.proven.entry(key).or_default().push(path.keys[g.to]);
-        }
-        match self.splice(path, &gains).and_then(|m| self.path(&m)) {
+        let out = match self.splice(path, &gains).and_then(|m| self.path(&m)) {
             Ok(p) => {
                 assert!(p.len() < n);
                 Some(p)
@@ -435,13 +659,34 @@ impl<'a> Improver<'a> {
             Err(e) => {
                 eprintln!("{}: {e}", self.rules.level.name);
                 // At least the gains one by one, the best first.
-                let mut gains = gains;
-                gains.sort_by_key(|g| g.moves.len() as isize - (g.to - g.from) as isize);
-                gains
-                    .into_iter()
-                    .find_map(|g| self.path(&self.splice(path, &[g]).ok()?).ok())
+                let mut sorted: Vec<&Gain> = gains.iter().collect();
+                sorted.sort_by_key(|g| g.moves.len() as isize - (g.to - g.from) as isize);
+                (sorted.into_iter()).find_map(|g| {
+                    self.path(&self.splice(path, std::slice::from_ref(g)).ok()?)
+                        .ok()
+                })
+            }
+        };
+        // A gain of the full search is a shortest way; the others are shortest within their plan.
+        if let Some(p) = &out
+            && mode.weight == 4
+        {
+            let mut at = HashMap::new();
+            for (i, k) in p.keys.iter().enumerate() {
+                at.entry(*k).or_insert(i);
+            }
+            for g in &gains {
+                if let (Some(&from), Some(&to)) =
+                    (at.get(&path.keys[g.from]), at.get(&path.keys[g.to]))
+                    && to >= from
+                    && to - from == g.moves.len()
+                {
+                    self.note_proven(mode, p.keys[from], p.far(from, to, mode));
+                }
             }
         }
+        self.write();
+        out
     }
 
     /// Looks for ways of at most `most` moves from state `from` after which the critters stand as
@@ -834,7 +1079,7 @@ impl<'a> Improver<'a> {
     /// Searches over the whole room that keep the items near the known path, farther and
     /// farther from it, as long as one takes no more than `budget` states.
     pub fn whole(
-        &self,
+        &mut self,
         mut path: Path,
         budget: usize,
         found: &mut impl FnMut(&Path, &str),
@@ -846,7 +1091,26 @@ impl<'a> Improver<'a> {
                 near: Some(depth),
                 weight: 4,
             };
-            match self.window(&path, 0, path.len(), mode, budget, true) {
+            let (n, first) = (path.len(), path.keys[0]);
+            let far = path.far(0, n, mode);
+            let window = if self.reach(&path, mode)[0] == n {
+                Window::Proven
+            } else if self
+                .stopped
+                .get(&(mode, first, far))
+                .is_some_and(|&b| b >= budget)
+            {
+                Window::Unknown(false)
+            } else {
+                self.window(&path, 0, n, mode, budget, true)
+            };
+            match &window {
+                Window::Proven => self.note_proven(mode, first, far),
+                Window::Unknown(true) => self.note_stopped(mode, first, far, budget),
+                _ => {}
+            }
+            self.write();
+            match window {
                 Window::Shorter(m) => match self.path(&m) {
                     // The path has changed, and what is near it.
                     Ok(p) => {
@@ -859,7 +1123,7 @@ impl<'a> Improver<'a> {
                     }
                 },
                 Window::Proven => depth += 1,
-                Window::Unknown => break,
+                Window::Unknown(_) => break,
             }
         }
         path

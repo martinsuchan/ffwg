@@ -6,9 +6,13 @@
 //! Moves: `sR` is the small fish to the right. All critters look left at first, and the snail
 //! sits on the floor.
 
+use ff2solve::codec::Codec;
+use ff2solve::estimate::{Estimate, NEVER};
 use ff2solve::level::{Beam, Dir, Goal, Kind, Level, Object, Species, Weight};
 use ff2solve::physics::{self, Rules};
 use ff2solve::reference::{self, Outcome};
+use ff2solve::search::{End, Finish, Options, Search};
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
 fn object(letter: char, picture: &[Vec<char>]) -> Object {
@@ -214,6 +218,74 @@ fn ends(level: &Level, moves: &str, expected: Outcome) {
     assert!(outcome == expected, "{moves}: {outcome:?}\n{picture}");
 }
 
+/// Makes every move in every state of the room: the estimate must not drop by more than one, and
+/// one move before the end it must be at most one. So it is never too high. The room must take
+/// `shortest` moves with all stars, breadth first and by the exact search alike.
+#[track_caller]
+fn estimate_fits(level: &Level, shortest: u32) {
+    let rules = Rules::new(Arc::new(level.clone())).unwrap();
+    let codec = Codec::new(&rules).unwrap();
+    let estimate = Estimate::new(&rules, &codec, true);
+    let of = |s: &physics::State| estimate.of(s, estimate.tag(s));
+    let mut room = physics::Room::new(&rules);
+    let key = |s: &physics::State| {
+        let mut layout = Vec::new();
+        codec.layout(s, &mut layout);
+        (layout, codec.critters(s))
+    };
+    let mut known = HashSet::from([key(&rules.start)]);
+    let mut todo = VecDeque::from([(rules.start.clone(), 1)]);
+    let mut solved = None;
+    while let Some((s, moves)) = todo.pop_front() {
+        let here = of(&s);
+        room.load(&s);
+        for c in 0..rules.critters {
+            for d in Dir::ALL {
+                let left = match room.step(c, d) {
+                    physics::Outcome::Rest => {
+                        if known.insert(key(&room.state)) {
+                            todo.push_back((room.state.clone(), moves + 1));
+                        }
+                        of(&room.state)
+                    }
+                    physics::Outcome::Solved if room.state.stars == 0 => {
+                        solved.get_or_insert(moves);
+                        0
+                    }
+                    _ => NEVER,
+                };
+                assert!(
+                    left == NEVER || here <= left + 1,
+                    "{here}, but {left} after {c}{d:?} from {:?}, stars {:b}",
+                    s.pos,
+                    s.stars
+                );
+                room.undo();
+            }
+        }
+    }
+    assert_eq!(solved, Some(shortest), "breadth first");
+    let within = |max_moves| {
+        let aim = Finish {
+            estimate: &estimate,
+            all_stars: true,
+        };
+        let options = Options {
+            max_moves,
+            ..Options::default()
+        };
+        Search::new(&rules, &codec, &aim).run(&rules.start, &options)
+    };
+    assert_eq!(within(shortest - 1).end, End::Exhausted);
+    let r = within(shortest);
+    assert!(
+        matches!(&r.end, End::Found(m) if m.len() == shortest as usize),
+        "{:?}, at least {}",
+        r.end,
+        r.bound
+    );
+}
+
 use Outcome::{Blocked, Lost, Solved};
 
 #[test]
@@ -398,6 +470,70 @@ fn crab_steps_up_and_down() {
 fn crab_lifts_its_load_when_stepping_up() {
     let r = room("####### #.....# #AA...# #cc#..# #######");
     rest(&r, "cR", "####### #AA...# #.cc..# #..#..# #######");
+}
+
+#[test]
+fn crab_takes_a_star_while_rising_onto_a_step() {
+    // The star is above the crab, not where the crab ends. One move takes both, which the
+    // estimate once counted as two.
+    let r = room("####### ...*..# .#.cc.# #######");
+    rest(&r, "cL cL", "####### .cc...# .#....# #######");
+    estimate_fits(&r, 4);
+    // The same with a star that only the load touches. It falls back behind the crab.
+    let r = room("######## ...*...# ...cc..# .#.kk..# ########");
+    rest(&r, "kL kL", "######## .......# .kk....# .#.cc..# ########");
+    estimate_fits(&r, 8);
+}
+
+/// A room where `A`, `H` or `G` has to be moved: the estimate at the start must be `bound`, and
+/// fit everywhere else.
+#[track_caller]
+fn moving_takes(marked: char, picture: &str, bound: u32, shortest: u32) {
+    let level = room(picture)
+        .with(marked, |o| o.goal = true)
+        .goal(Goal::Move);
+    let rules = Rules::new(Arc::new(level.clone())).unwrap();
+    let codec = Codec::new(&rules).unwrap();
+    let estimate = Estimate::new(&rules, &codec, true);
+    let start = estimate.of(&rules.start, estimate.tag(&rules.start));
+    assert_eq!(start, bound, "estimate at the start");
+    if bound != NEVER {
+        estimate_fits(&level, shortest);
+    }
+}
+
+#[test]
+fn estimate_for_an_object_to_be_moved() {
+    // Three moves to get there, the next one pushes.
+    moving_takes('A', "########## #sss...A.# ##########", 4, 4);
+    // It is enough to push one of a row. A small fish does not push a row with a heavy item,
+    // but a big one does.
+    moving_takes('A', "########### #sss..BBA.# ###########", 3, 3);
+    let row = "############ #bbbb......# #bbbb...BHA# #.......#### #sss....#### ############";
+    moving_takes('A', row, NEVER, 0);
+    let row = "############# #bbbb.......# #bbbb...BHA.# #.......###.# #sss....###.# #############";
+    moving_takes('A', row, 4, 4);
+    // An item in between first has to come closer, which its own moves count for.
+    moving_takes('A', "############ #sss..B..A.# ############", 4, 5);
+    // What lies on something is held by the fish that pushes that away, and falls when the
+    // fish leaves.
+    moving_takes('A', "########## #......A.# #sss...B.# ##########", 4, 5);
+    // Held by a fish, it may move at once.
+    moving_takes('A', "####### #..A..# #.sss.# #.....# #######", 1, 1);
+    // A big crab presses ice down as soon as it stands on nothing else.
+    let ice = "############ #kkk....#### #kkk....#### ####GGGGGG.# ####.......# ############";
+    moving_takes('G', ice, 3, 3);
+    // A small crab does not push a heavy item, but it may stand between the item and a big fish.
+    let crab = "############ #bbbb......# #bbbb.cc.H.# ############";
+    moving_takes('H', crab, 1, 3);
+    // Pushed off the edge, an item falls on the ice and presses it down, all in one move.
+    let edge = "############# #bbbb.......# #bbbb..H....# ########....# ########..### \
+                ########GGG.# ########....# #############";
+    moving_takes('G', edge, 3, 3);
+    // With a star on the other side, the larger of both bounds counts.
+    moving_takes('A', "########### #*.sss..A.# ###########", 3, 7);
+    // Walled in for good.
+    moving_takes('A', "######### #sss..#A# #########", NEVER, 0);
 }
 
 #[test]

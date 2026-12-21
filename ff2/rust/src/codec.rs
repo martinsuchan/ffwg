@@ -197,6 +197,74 @@ impl<'a> Codec<'a> {
         out
     }
 
+    /// Values of one critter of this class in `critter_number`: its place, and for a snail also
+    /// what it sticks to.
+    fn critter_values(&self, class: &[usize]) -> (&Places, u64) {
+        let t = &self.places[self.table[class[0]]];
+        let snail = self.rules.movers[class[0]].species == Some(Species::Snail);
+        (t, if snail { 4 } else { 1 })
+    }
+
+    /// Every `critter_number` is below this; `None` if that takes more than 64 bits.
+    pub fn critter_space(&self) -> Option<u64> {
+        self.critter_classes.iter().try_fold(1u64, |space, class| {
+            let (t, sides) = self.critter_values(class);
+            class.iter().try_fold(space, |space, _| {
+                space.checked_mul(t.cell.len() as u64 * sides)
+            })
+        })
+    }
+
+    /// The critters of `s` as a number without the gaps that `critters` has. Equal exactly for
+    /// states with equal `critters`.
+    pub fn critter_number(&self, s: &State) -> u64 {
+        let mut out = 0;
+        for class in &self.critter_classes {
+            let (t, sides) = self.critter_values(class);
+            let values = t.cell.len() as u64 * sides;
+            let value = |m: usize| match (self.code(s, m), sides) {
+                (c, 1) => c,
+                (0, _) => 0,
+                (c, _) => c * sides + s.stick[m] as u64,
+            };
+            if let [m] = class[..] {
+                out = out * values + value(m);
+                continue;
+            }
+            let mut all = [0u64; 8];
+            for (v, &m) in all.iter_mut().zip(class) {
+                *v = value(m);
+            }
+            all[..class.len()].sort_unstable();
+            for &v in &all[..class.len()] {
+                out = out * values + v;
+            }
+        }
+        out
+    }
+
+    /// Fill the critters' part of `s` from their number.
+    pub fn place_critter_number(&self, mut number: u64, s: &mut State) {
+        for class in self.critter_classes.iter().rev() {
+            let (t, sides) = self.critter_values(class);
+            for &m in class.iter().rev() {
+                if sides > 1 {
+                    s.stick[m] = Dir::ALL[(number % sides) as usize];
+                    number /= sides;
+                }
+                let places = t.cell.len() as u64;
+                let code = (number % places) as usize;
+                number /= places;
+                if code == 0 {
+                    s.placed &= !(1 << m);
+                } else {
+                    s.placed |= 1 << m;
+                    s.pos[m] = t.cell[code];
+                }
+            }
+        }
+    }
+
     /// Fill the critters' part of `s` from a key.
     pub fn place_critters(&self, mut key: Critters, s: &mut State) {
         for class in self.critter_classes.iter().rev() {
@@ -360,6 +428,17 @@ struct Shard {
     tags: Vec<u32>,
 }
 
+impl Shard {
+    /// Number and tag of a layout.
+    #[inline]
+    fn find(&self, hash: u64, bytes: &[u8]) -> Option<(u32, u32)> {
+        let at = |i: u32| i as usize * bytes.len();
+        let same = |&i: &u32| &self.bytes[at(i)..at(i + 1)] == bytes;
+        let &i = self.index.find(hash, same)?;
+        Some((i, self.tags[i as usize]))
+    }
+}
+
 /// All layouts met so far; shared by the threads of a search.
 pub struct Layouts {
     size: usize,
@@ -377,36 +456,35 @@ impl Layouts {
     /// The number of a layout. The numbers depend on the order of the calls, so a search with
     /// several threads does not always find the same one of several shortest solutions.
     ///
-    /// Each layout carries a tag, made by `tag` when the layout is first met.
+    /// Each layout carries a tag, made by `tag` when the layout is first met. That may take long,
+    /// so nobody has to wait for it; two threads that meet a layout at once both make its tag.
     pub fn intern(&self, bytes: &[u8], tag: impl FnOnce() -> u32) -> (u32, u32) {
         let hash = hash_bytes(bytes);
         let which = hash >> (64 - SHARD_BITS);
-        let size = self.size;
-        let shard = &mut *self.shards[which as usize].lock().unwrap();
-        let Shard {
-            index,
-            bytes: all,
-            hashes,
-            tags,
-        } = shard;
-        let at = |i: u32| i as usize * size;
-        let local = match index.find(hash, |&i| &all[at(i)..at(i) + size] == bytes) {
-            Some(&i) => i,
-            None => {
-                let i = hashes.len() as u32;
-                assert!(i < 1 << (32 - SHARD_BITS), "too many layouts");
-                if all.len() + size > all.capacity() {
-                    // Grow by a quarter: doubling wastes too much at this size.
-                    all.reserve_exact((all.len() / 4).max(64 * size.max(1)));
-                }
-                all.extend_from_slice(bytes);
-                hashes.push(hash);
-                tags.push(tag());
-                index.insert_unique(hash, i, |&i| hashes[i as usize]);
-                i
-            }
-        };
-        (local << SHARD_BITS | which as u32, tags[local as usize])
+        let shard = &self.shards[which as usize];
+        let id = |local: u32| local << SHARD_BITS | which as u32;
+        let known = shard.lock().unwrap().find(hash, bytes);
+        if let Some(i) = known {
+            return (id(i.0), i.1);
+        }
+        let tag = tag();
+        let shard = &mut *shard.lock().unwrap();
+        if let Some(i) = shard.find(hash, bytes) {
+            return (id(i.0), i.1);
+        }
+        let i = shard.hashes.len() as u32;
+        assert!(i < 1 << (32 - SHARD_BITS), "too many layouts");
+        let all = &mut shard.bytes;
+        if all.len() + self.size > all.capacity() {
+            // Grow by a quarter: doubling wastes too much at this size.
+            all.reserve_exact((all.len() / 4).max(64 * self.size.max(1)));
+        }
+        all.extend_from_slice(bytes);
+        shard.hashes.push(hash);
+        shard.tags.push(tag);
+        let hashes = &shard.hashes;
+        (shard.index).insert_unique(hash, i, |&i| hashes[i as usize]);
+        (id(i), tag)
     }
 
     /// Writes the bytes of a layout to `out` and returns its tag.

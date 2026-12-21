@@ -8,6 +8,9 @@ One file per milestone, `NNN-YYYY-MM-DD-slug.md`, numbered in the order of the w
 - [004](004-2026-12-20-solver-and-first-results.md): The searches and the first results
 - [005](005-2026-12-21-ff2-reborn-hall-of-fame.md): The hall of fame lives again: Fish Fillets 2 Reborn
 - [006](006-2026-12-21-results-table-like-ff1.md): The results table as in the first game; exact searches of eleven more rooms, seven of them proven
+- [007](007-2026-12-21-crab-step-star-bound.md): A lower bound that was one too high for a crab's step to a star; Pearls of Wisdom proven again
+- [008](008-2026-12-21-search-by-layers.md): A search by layers in a few bytes per state; Junction proven
+- [009](009-2026-12-21-object-to-be-moved.md): A lower bound for rooms where an object has to be moved; Rescue Agent T proven
 
 Kept up to date:
 

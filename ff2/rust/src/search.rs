@@ -769,7 +769,7 @@ impl<'a> Search<'a> {
             layouts.get(layout, &mut want);
             // Only states at rest have keys: after a fatal move an item may still be counted
             // in the room although it is outside.
-            let step = self.find_step(&mut room, |room, outcome| {
+            let step = find_step(&mut room, |room, outcome| {
                 outcome == Outcome::Rest && self.codec.critters(&room.state) == critters && {
                     self.codec.layout(&room.state, &mut bytes);
                     bytes == want
@@ -782,7 +782,7 @@ impl<'a> Search<'a> {
         if let Some((layout, _)) = end.state {
             layouts.get(layout, &mut want);
         }
-        let step = self.find_step(&mut room, |room, outcome| match end.state {
+        let step = find_step(&mut room, |room, outcome| match end.state {
             None => outcome == Outcome::Solved && self.aim.accepts_end(&room.state),
             Some((_, critters)) => {
                 outcome == Outcome::Rest && self.codec.critters(&room.state) == critters && {
@@ -794,26 +794,26 @@ impl<'a> Search<'a> {
         out.push(step);
         out
     }
+}
 
-    /// The step from here with a good result. The room is left in that state.
-    fn find_step(&self, room: &mut Room, mut good: impl FnMut(&Room, Outcome) -> bool) -> Move {
-        for c in 0..self.rules.critters {
-            for d in Dir::ALL {
-                let outcome = room.step(c, d);
-                if outcome == Outcome::Blocked {
-                    continue;
-                }
-                if good(room, outcome) {
-                    return (c as u8, d);
-                }
-                room.undo();
+/// The step from here with a good result. The room is left in that state.
+pub(crate) fn find_step(room: &mut Room, mut good: impl FnMut(&Room, Outcome) -> bool) -> Move {
+    for c in 0..room.rules.critters {
+        for d in Dir::ALL {
+            let outcome = room.step(c, d);
+            if outcome == Outcome::Blocked {
+                continue;
             }
+            if good(room, outcome) {
+                return (c as u8, d);
+            }
+            room.undo();
         }
-        panic!(
-            "{}: a step of the solution cannot be repeated",
-            self.rules.level.name
-        )
     }
+    panic!(
+        "{}: a step of the solution cannot be repeated",
+        room.rules.level.name
+    )
 }
 
 fn for_each<T: Send>(parallel: bool, items: &mut [T], f: impl Fn(usize, &mut T) + Sync) {
@@ -826,7 +826,7 @@ fn for_each<T: Send>(parallel: bool, items: &mut [T], f: impl Fn(usize, &mut T) 
 
 /// Tells the processor that the memory at `p` will be needed soon.
 #[inline(always)]
-fn prefetch<T>(p: *const T) {
+pub(crate) fn prefetch<T>(p: *const T) {
     #[cfg(target_arch = "aarch64")]
     // SAFETY: a hint; it cannot fault and changes nothing but timing.
     unsafe {

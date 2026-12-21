@@ -1,8 +1,9 @@
 use ff2solve::codec::Codec;
 use ff2solve::estimate::Estimate;
 use ff2solve::improve::Improver;
+use ff2solve::layers::{LayerOptions, LayerSearch};
 use ff2solve::level::{Kind, Level, Species, Weight, ff2_root, load_all};
-use ff2solve::memory::{MemoryGuard, group};
+use ff2solve::memory::{GB, MemoryGuard, group};
 use ff2solve::physics::{Outcome, Rules};
 use ff2solve::reference;
 use ff2solve::search::{End, Finish, MOST_MOVES, Options, Progress, Search};
@@ -19,9 +20,15 @@ const USAGE: &str = "usage: ff2solve <command> <rooms> [options]
            --any  solutions need not collect all stars
            --weight Q  quarters of the estimate to use; above 4 quick, but not shortest
            --max-moves N  --max-states N  --time SECONDS
+           --layers  search by layers instead: a few bytes per state, but nothing is known
+                     before the end. Within one move less than the best known solution, or N
+           --forget  with --layers: when the table is full, forget the oldest states
+           --table GB  with --layers: make the table in this size at once
   improve  shorten the best known solution
            --whole STATES  for a search over the whole room near the known path
            --time SECONDS per room (60)  --rounds N  stop after so many without a gain  --from FILE
+           Windows searched are kept in ff2/windows, so that the next run skips them.
+           --no-windows  neither read nor write them  --forget-windows  begin that file anew
   verify   replay the stored solutions
            --forget-bounds  set every bound back to 0, after a mistake in the rules was fixed
   moves    write the solutions as keys to press in the game, to solutions/moves (all rooms)
@@ -123,6 +130,10 @@ fn run(args: &[String]) -> Result<(), String> {
             "--no-record",
             "--again",
             "--forget-bounds",
+            "--layers",
+            "--forget",
+            "--no-windows",
+            "--forget-windows",
         ],
     )?;
     if let Some(n) = a.number("--threads")? {
@@ -175,26 +186,49 @@ fn solve(a: &Args) -> Result<(), String> {
         // is proven.
         let known = store::read(&folder(a), &level)?;
         let below = (known.complete(&level) && all_stars).then(|| known.moves.len() as u32 - 1);
+        let max_moves = a.number("--max-moves")?.or(below).or(level.max_moves);
+        let time = a.number("--time")?.map(Duration::from_secs);
         let options = Options {
             guard: guard.as_ref(),
-            max_moves: a
-                .number("--max-moves")?
-                .or(below)
-                .or(level.max_moves)
-                .unwrap_or(MOST_MOVES)
-                .min(MOST_MOVES),
+            max_moves: max_moves.unwrap_or(MOST_MOVES).min(MOST_MOVES),
             max_states: a.number("--max-states")?.unwrap_or(usize::MAX),
-            time: a.number("--time")?.map(std::time::Duration::from_secs),
+            time,
             weight: a.number("--weight")?.unwrap_or(4),
             progress: (!a.has("--quiet")).then_some(&report),
             ..Options::default()
         };
-        let r = Search::new(&rules, &codec, &aim).run(&rules.start, &options);
+        let layers = a.has("--layers");
+        let r = if layers {
+            let max_moves = max_moves.ok_or(format!(
+                "{}: no solution known, --layers needs --max-moves",
+                level.name
+            ))?;
+            let gb = a.number::<f64>("--table")?;
+            let options = LayerOptions {
+                guard: guard.as_ref(),
+                max_moves: max_moves.min(MOST_MOVES),
+                max_states: options.max_states as u64,
+                time,
+                // Nothing shorter than the known solution is expected.
+                tracked: below.is_none_or(|b| max_moves > b),
+                table: gb.map(|n| (n * GB as f64) as u64),
+                forget: a.has("--forget"),
+                progress: options.progress,
+                ..LayerOptions::default()
+            };
+            LayerSearch::new(&rules, &codec, options)?
+                .run(&rules.start, &aim)
+                .report
+        } else {
+            Search::new(&rules, &codec, &aim).run(&rules.start, &options)
+        };
         let p = r.progress;
         // The bound holds for solutions with all stars, also when others were looked for.
         let exact = options.weight == 4 || r.end == End::Exhausted;
         let bound = if exact { r.bound } else { 0 };
-        if !a.has("--no-record") {
+        // Before its end a search by layers knows no more than how many moves it has tried.
+        let stopped = layers && matches!(r.end, End::Stopped(_));
+        if !a.has("--no-record") && !stopped {
             let moves: &[Move] = match &r.end {
                 End::Found(m) => m,
                 _ => &[],
@@ -205,6 +239,7 @@ fn solve(a: &Args) -> Result<(), String> {
                 seconds: p.seconds,
                 bytes: p.bytes,
                 growth: r.growth,
+                layers,
             });
             store::record(&folder(a), &level, moves, bound, effort)?;
         }
@@ -320,6 +355,14 @@ fn improve(a: &Args) -> Result<(), String> {
         let began = Instant::now();
         let first = path.len();
         let quiet = a.has("--quiet");
+        if !a.has("--no-windows") {
+            let file = ff2_root().join("windows").join(store::file_name(&level));
+            match improver.remember(&file, a.has("--forget-windows")) {
+                Ok(said) if !quiet => println!("    windows searched before: {said}"),
+                Ok(_) => {}
+                Err(e) => eprintln!("{}: {e}", level.name),
+            }
+        }
         let mut last = first;
         let path = improver.improve(
             path,

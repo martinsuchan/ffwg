@@ -438,3 +438,6 @@ ff2/tests-data/
 
 # Written by `ff2solve moves` from ff2/solutions/
 ff2/solutions/moves/
+
+# Windows the optimizer has searched (`ff2solve improve`), for the next run on this machine
+ff2/windows/

@@ -103,12 +103,14 @@ game's routines, and such a reading can be wrong (see [What were our own mistake
 
 ## What were our own mistakes
 
-None of the mistakes the runs found were the game's:
+None of these mistakes were the game's:
 
 - **In our fast physics:** shared cells were drawn wrongly, which Compressed (86) brought out (the
   overlap of bug 1); see [004](004-2026-12-20-solver-and-first-results.md).
 - **In our search:** finding the way back failed after a fatal move in Coils (93); see
   [004](004-2026-12-20-solver-and-first-results.md).
+- **In our lower bound:** a crab's step up to a star was counted as two moves, so an exact search could
+  miss a shortest solution. A review found it, not a run; see [007](007-2026-12-21-crab-step-star-bound.md).
 - **While reading the game:** two misreadings were found by the game's own runs and fixed before any
   result. The literal port did not reset after a failed step up of a crab, and the extraction read the
   wrong one of two star counts from the profile.

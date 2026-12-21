@@ -8,7 +8,7 @@ Overview and commands: `README.md`. Log: `docs/README.md`.
 ```
 cd ff2/rust
 cargo build --release
-cargo test --release      # ~10 s; needs ff2/levels, see below
+cargo test --release      # ~40 s; needs ff2/levels, see below
 ```
 
 ## Source map (`rust/src`)
@@ -20,7 +20,9 @@ cargo test --release      # ~10 s; needs ff2/levels, see below
 | `physics.rs` | The same rules on bit sets, for searching |
 | `codec.rs` | Packed states: layout (items + stars, interned) and critters |
 | `estimate.rs`, `stuck.rs` | Lower bounds; items that can never move again count as walls |
+| `contact.rs` | Lower bound for rooms where an object has to be moved: moves until anything touches its heap |
 | `search.rs` | Parallel A*, with options for quick inexact searches |
+| `layers.rs`, `table.rs` | Exact search by layers within a known length, and its table of a few bytes per state |
 | `near.rs`, `improve.rs` | Shortening a known solution |
 | `store.rs`, `solution.rs` | Solution files, text form, check of a solution by the reference |
 | `keys.rs` | Solutions as keys to press in the game (`solutions/moves/`, generated) |
@@ -35,8 +37,13 @@ cargo test --release      # ~10 s; needs ff2/levels, see below
   change to how the grid is drawn needs the grid checks in `tests/rules.rs` and `tests/differential.rs`.
 - **The estimate must never be too high and must not drop by more than one per move**
   (`tests/estimate.rs`). Both found real mistakes before; do not weaken that test.
-- **"Proven" means an exhausted exact search** (`Options::exact`). Weighted searches, searches with
-  penalties, `near` or `critters` restrictions never prove anything about a room.
+- **`windows/` (not in git) keeps windows `improve` found to have no shorter way.** Each file carries a
+  fingerprint of its room from a short random walk, rules and bounds included. After a change of the rules
+  or of a bound, raise `WINDOWS_VERSION` in `improve.rs`, or old files may skip windows that now have a
+  shorter way.
+- **"Proven" means an exhausted exact search** (`Options::exact`, or `layers`). Both keep the same states;
+  `tests/layers.rs` compares every layer, so a rule of pruning goes into both. Weighted searches,
+  searches with penalties, `near` or `critters` restrictions never prove anything about a room.
 - Every stored solution was replayed by `reference.rs` (`store::record` does that). Do not edit
   `solutions/`, `docs/ff2-results.*` or `docs/ff2-level-map.svg` by hand.
 - **The repository is public; the game's data stays out of it.** `levels/` and `tests-data/` are in

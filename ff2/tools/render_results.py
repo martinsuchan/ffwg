@@ -2,13 +2,12 @@
 
 Usage:  python ff2/tools/render_results.py
 
-Reads ff2/solutions/, ff2/levels/ (extract_levels.py), docs/ff2-best-results.csv and, if there,
-the player's own solutions in ff2/tests-data/profile-solutions.json (extract_solutions.py). Writes
+Reads ff2/solutions/, ff2/levels/ (extract_levels.py) and docs/ff2-best-results.csv. Writes
 docs/ff2-results.csv, docs/ff2-results.xlsx (needs openpyxl) and docs/ff2-level-map.svg. Do
 not edit those by hand.
 
-The columns follow the first game's table (solver/docs/ff1-results.xlsx). "bundled" is the
-solution we started from, the player's own of 2007; "our" is ours.
+The columns follow the first game's table (solver/docs/ff1-results.xlsx). "bundled" is the best
+solution we have, the one in ff2/solutions, as the first game's is the one in legacy/solution.
 "bound %" is the bound as a share of the shortest solution known; "time" and "memory" are what
 the proof took, or, marked ~, what an exact search would need to reach that solution, carried
 from the bound at the growth per move its search measured. Orders of magnitude, not schedules.
@@ -20,9 +19,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DOCS = os.path.join(ROOT, "docs")
 SPECIES = {"small_fish": "small fish", "big_fish": "big fish", "small_crab": "small crab",
            "big_crab": "big crab", "seahorse": "seahorse", "sea_turtle": "turtle", "snail": "snail"}
-COLUMNS = ["number", "chapter", "room", "best", "bundled", "our", "width", "height",
+COLUMNS = ["number", "chapter", "room", "best", "bundled", "width", "height",
            "items", "stars", "critters", *SPECIES.values(), "proven", "bound", "bound %",
-           "expanded", "stored", "time", "memory", "status"]
+           "method", "expanded", "stored", "time", "memory", "status"]
 PROVEN, EQUAL, BETTER, LONGER, PARTIAL, NONE = (
     "proven shortest", "equals the record", "better than the record", "longer than the record",
     "not all stars", "no solution")
@@ -42,10 +41,14 @@ def solution(level):
     out = {}
     for key, value in (line.split(": ", 1) for line in head.split("\n")):
         if key == "search":
-            # "1 expanded, 2 stored, 3.4 s, 5 bytes, growth 1.0584"
+            # "1 expanded, 2 stored, 3.4 s, 5 bytes, growth 1.0584", and ", by layers" or not
+            out["method"] = "A*"
             for part in value.split(", "):
                 a, b = part.split(" ", 1)
-                out[a if a == "growth" else b] = float(b if a == "growth" else a)
+                if a == "by":
+                    out["method"] = b
+                else:
+                    out[a if a == "growth" else b] = float(b if a == "growth" else a)
         elif key != "room":
             out[key] = int(value.split(" ")[0])
     return out
@@ -98,7 +101,7 @@ def effort(s, proven, bound, shortest):
     return "~" + duration(s["s"] * ratio), "~" + memory(s["bytes"] * ratio)
 
 
-def row(level, hall, profile):
+def row(level, hall):
     n = level["number"]
     s = solution(level)
     moves, stars = s.get("moves", 0), int(hall[n]["stars"])
@@ -118,13 +121,11 @@ def row(level, hall, profile):
         status = PROVEN + ", " + BETTER
     complete = status not in (NONE, PARTIAL)
     proven = complete and bound >= moves
-    own = profile.get(level["name"], {})
-    bundled = own["moves"] if own.get("moves") and own["stars"] >= stars else None
-    shortest = min(m for m in (record, bundled, moves if complete else None) if m)
+    bundled = moves if complete else None
+    shortest = min(m for m in (record, bundled) if m)
     time, mem = effort(s, proven, bound, shortest)
     return {"number": n, "chapter": hall[n]["chapter"], "room": hall[n]["room"],
-            "best": record, "bundled": bundled,
-            "our": moves if complete else None, "width": level["width"],
+            "best": record, "bundled": bundled, "width": level["width"],
             "height": level["height"],
             "items": sum(o["kind"] == "item" and o["weight"] not in ("none", "static")
                          for o in level["objects"]),
@@ -132,6 +133,7 @@ def row(level, hall, profile):
             **{name: kinds.count(kind) for kind, name in SPECIES.items()},
             "status": status, "proven": "yes" if proven else "no", "bound": bound or None,
             "bound %": round(100 * bound / shortest, 1) if bound else None,
+            "method": s.get("method"),
             "expanded": int(s["expanded"]) if "expanded" in s else None,
             "stored": int(s["stored"]) if "stored" in s else None,
             "time": time, "memory": mem}
@@ -173,14 +175,12 @@ def workbook(rows):
         if color in (COLORS[PROVEN], COLORS[BETTER]):
             status.font = Font(name="Arial", size=10, color="FFFFFF")
         # As in the first game's table: green where a solution holds the record.
-        if r["bundled"] and r["bundled"] <= r["best"]:
+        if r["bundled"] and r["proven"] == "yes":
             line[at["bundled"]].fill = green
-        if r["our"] and r["proven"] == "yes":
-            line[at["our"]].fill = green
-        elif r["our"] and r["our"] <= r["best"]:
-            line[at["our"]].fill = pale
+        elif r["bundled"] and r["bundled"] <= r["best"]:
+            line[at["bundled"]].fill = pale
         line[at["bound %"]].number_format = "0.0%"
-        for c in ("best", "bundled", "our", "bound", "expanded", "stored"):
+        for c in ("best", "bundled", "bound", "expanded", "stored"):
             line[at[c]].number_format = "#,##0"
         for c in ("time", "memory"):
             line[at[c]].alignment = Alignment(horizontal="right")
@@ -188,9 +188,8 @@ def workbook(rows):
                 line[at[c]].fill = green
         for c in narrow | {"proven"}:
             line[at[c]].alignment = Alignment(horizontal="center")
-    widths = {"number": 6, "chapter": 16, "room": 28, "best": 8, "bundled": 8,
-              "our": 8, "width": 7, "height": 7, "items": 7, "stars": 6, "proven": 8, "bound": 8,
-              "bound %": 8, "expanded": 13, "stored": 13, "time": 11, "memory": 10,
+    widths = {"number": 6, "chapter": 16, "room": 28, "best": 8, "bundled": 8, "width": 7, "height": 7, "items": 7, "stars": 6, "proven": 8, "bound": 8,
+              "bound %": 8, "method": 8, "expanded": 13, "stored": 13, "time": 11, "memory": 10,
               "status": 22}
     for i, c in enumerate(COLUMNS, 1):
         sheet.column_dimensions[get_column_letter(i)].width = 3.6 if c in narrow else widths[c]
@@ -203,23 +202,24 @@ def workbook(rows):
         ("Written by", "ff2/tools/render_results.py; do not edit by hand"),
         ("best", "Best result with all stars in the hall of fame: Fish Fillets 2 Reborn, read "
                  "2026-12-21 (docs/ff2-best-results.csv, docs/005)"),
-        ("bundled", "The player's own solution with all stars, from the 2007 profile we started "
-                    "from; green where it holds the record"),
-        ("our", "Our solution with all stars (ff2/solutions), replayed by a port of the game's "
-                "rules. Green: proven shortest. Pale green: as short as the record, not proven"),
+        ("bundled", "The best solution with all stars we have (ff2/solutions), replayed by a port "
+                    "of the game's rules. Green: proven shortest. Pale green: as short as the "
+                    "record, not proven"),
         ("width, height", "Size of the room in cells"),
         ("critters", "Critters in the room; the next seven columns count them by kind. A kind that "
                      "is missing is blank, so filter a column for 1 and more (or not Blanks) to get "
                      "the rooms with that kind, in any combination with other columns"),
         ("items", "Movable items, without stars"),
         ("stars", "Stars in the room; every solution in this table collects all of them"),
-        ("proven", "yes: no solution with all stars is shorter than ours, shown by an exhaustive "
-                   "exact search"),
+        ("proven", "yes: no solution with all stars is shorter than bundled, shown by an "
+                   "exhaustive exact search"),
         ("bound", "No solution with all stars has fewer moves"),
-        ("bound %", "The bound as a share of the shortest solution known (best, bundled or our); "
+        ("bound %", "The bound as a share of the shortest solution known (best or bundled); "
                     "100 % means proven"),
+        ("method", "The exact search behind the bound: A*, or layers for the search by layers, which "
+                   "stores the same states in fewer bytes (docs/008)"),
         ("expanded, stored", "States the exact search behind the bound expanded and stored"),
-        ("time, memory", "What that search took where it proved our solution (green). Marked ~: an "
+        ("time, memory", "What that search took where it proved bundled (green). Marked ~: an "
                          "estimate of what an exact search would need to reach the shortest "
                          "solution known, carried from the bound at the growth per move the search "
                          "measured; orders of magnitude only. Blank: the search was too short to "
@@ -344,12 +344,12 @@ def picture(chapters, rows):
             status = data["status"]
             strip = COLORS[BETTER if BETTER in status else status]
             proven = data["proven"] == "yes"
-            moves = f'{data["our"]:,}' if data["our"] else "-"
+            moves = f'{data["bundled"]:,}' if data["bundled"] else "-"
             stars = " " + "★" * data["stars"] if data["stars"] else ""
             name_text = f'{r["number"]} {data["room"]}'
             if len(name_text) > 21:
                 name_text = name_text[:20] + "…"
-            shortest = min(m for m in (data["best"], data["bundled"], data["our"]) if m)
+            shortest = min(m for m in (data["best"], data["bundled"]) if m)
             share = min(1.0, data["bound"] / shortest) if data["bound"] else 0
             out.append(f'<g><title>{r["number"]} {escape(data["room"])}: {moves} moves, record '
                        f'{data["best"]}, {escape(status)}'
@@ -404,12 +404,7 @@ def main():
     levels = sorted((l for l in levels if l["number"]), key=lambda l: l["number"])
     if not levels:
         raise SystemExit("no rooms; run ff2/tools/extract_levels.py first")
-    profile = {}
-    own = os.path.join(ROOT, "tests-data", "profile-solutions.json")
-    if os.path.exists(own):
-        with open(own, encoding="utf-8") as fh:
-            profile = json.load(fh)
-    rows = [row(l, hall, profile) for l in levels]
+    rows = [row(l, hall) for l in levels]
     with open(os.path.join(DOCS, "ff2-results.csv"), "w", encoding="utf-8", newline="") as fh:
         out = csv.writer(fh, lineterminator="\n")
         out.writerow([TITLES.get(c, c) for c in COLUMNS])
@@ -420,9 +415,9 @@ def main():
     count = {}
     for r in rows:
         count[r["status"]] = count.get(r["status"], 0) + 1
-    done = [r for r in rows if r["our"]]
+    done = [r for r in rows if r["bundled"]]
     print(count)
-    print(f"{len(done)} rooms with all stars: {sum(r['our'] for r in done)} moves, "
+    print(f"{len(done)} rooms with all stars: {sum(r['bundled'] for r in done)} moves, "
           f"records of the same rooms {sum(r['best'] for r in done)}")
 
 

@@ -5,9 +5,9 @@
 
 use ff2solve::codec::Codec;
 use ff2solve::estimate::{Estimate, Fields, NEVER};
-use ff2solve::level::{Dir, ff2_root, load_all};
+use ff2solve::level::{Dir, Goal, ff2_root, load_all};
 use ff2solve::physics::{Outcome, Room, Rules, State};
-use ff2solve::solution;
+use ff2solve::{solution, store};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -34,6 +34,7 @@ fn check(level: ff2solve::level::Level, text: &str) {
     // behaves the same.
     let (mut bytes, mut again) = (Vec::new(), Vec::new());
     let mut unpacked = rules.start.clone();
+    let mut numbers = HashMap::new();
     for s in &states {
         codec.layout(s, &mut bytes);
         let critters = codec.critters(s);
@@ -49,6 +50,15 @@ fn check(level: ff2solve::level::Level, text: &str) {
             s.placed.count_ones(),
             "{name}"
         );
+        // So does the number of the critters, which is the same for the same key only.
+        if let Some(space) = codec.critter_space() {
+            let number = codec.critter_number(s);
+            assert!(number < space, "{name}: number");
+            let mut other = rules.start.clone();
+            codec.place_critter_number(number, &mut other);
+            assert_eq!(codec.critters(&other), critters, "{name}: number");
+            assert_eq!(*numbers.entry(number).or_insert(critters), critters);
+        }
     }
 
     let consistent = |e: &Estimate, s: &State, room: &mut Room| {
@@ -114,6 +124,19 @@ fn estimate_is_admissible_and_consistent() {
     load_all().into_par_iter().for_each(|level| {
         if let Some(s) = stored.get(&level.name).and_then(|s| s["solution"].as_str()) {
             check(level, s);
+        }
+    });
+}
+
+/// Rooms where an object has to be moved have a bound of their own, so they are checked along our
+/// solutions too, which end otherwise than those of the profile.
+#[test]
+fn estimate_fits_our_solutions_in_rooms_with_an_object_to_be_moved() {
+    let levels = load_all().into_par_iter();
+    levels.filter(|l| l.goal == Goal::Move).for_each(|level| {
+        let known = store::read(&store::folder(), &level).unwrap();
+        if known.complete(&level) {
+            check(level, &solution::format(&known.moves));
         }
     });
 }

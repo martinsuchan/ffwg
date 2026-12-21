@@ -31,6 +31,7 @@ Both scripts only read the game's folder. Please do not publish what they write.
 cd ff2/rust
 cargo build --release
 target\release\ff2solve solve 1-20 --time 60        # shortest solutions, or a lower bound
+target\release\ff2solve solve 48 --layers            # is the known solution a shortest one? in little memory
 target\release\ff2solve improve TheBridge --time 600   # shorten the best known solution
 target\release\ff2solve verify                      # replay all stored solutions
 target\release\ff2solve verify --forget-bounds      # the same, and set all bounds back to 0
@@ -42,6 +43,20 @@ python ..\tools\render_results.py                   # ff2-results.csv, ff2-resul
 
 Rooms are given by name, number or range. `solve` and `improve` store what they find in
 `solutions/` if it is better than what is there. Run `ff2solve` without arguments for all options.
+
+`improve` keeps the windows it has searched in `windows/` (not in git), one file per room: those with
+no shorter way, and those too large for the states it gave them. The next run skips them. A file made
+for other rules, bounds or another version of the room is begun anew; `--forget-windows` does that by
+hand, `--no-windows` does without.
+
+`solve` has two exact searches, which look at the same states:
+
+- **A\*** (the default) needs about 20 bytes per state. It raises the lower bound as it goes, so it leaves
+  something behind when memory or time runs out.
+- **By layers** (`--layers`) needs a few bytes per state and is quicker, but it only asks whether there is
+  a solution within a given length: one move less than the best one known, or `--max-moves N`. Stopped
+  early it says nothing. `--forget` lets it go on when the table of states is full. Details:
+  [docs/008](docs/008-2026-12-21-search-by-layers.md).
 
 ## A solution file
 
@@ -57,7 +72,7 @@ search: 85795420 expanded, 85795420 stored, 12.9 s, 1572661686 bytes, growth 1.0
 
 `search` is what the exact search that showed the bound took; `growth` is how many times more
 states each further move cost near its end. The results table estimates from it what proving the
-rest would take.
+rest would take. A search by layers ends the line with `, by layers`.
 
 `0RRRDDL 1LLU` means: critter 0 goes three times right, twice down and left, then critter 1 twice
 left and up. Critters are numbered by species (small fish, big fish, small crab, big crab, seahorse,

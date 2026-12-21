@@ -15,7 +15,8 @@ pub struct Record {
     pub effort: Option<Effort>,
 }
 
-/// The work of one exact search, as `search::Report` gives it.
+/// The work of one exact search, as `search::Report` gives it. The line in the file ends with "by
+/// layers" for a search by layers; all others are A*.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Effort {
     pub expanded: u64,
@@ -24,12 +25,14 @@ pub struct Effort {
     pub bytes: u64,
     /// See `search::Report::growth`.
     pub growth: f64,
+    pub layers: bool,
 }
 
 impl Effort {
     fn text(&self) -> String {
+        let method = if self.layers { ", by layers" } else { "" };
         format!(
-            "{} expanded, {} stored, {:.1} s, {} bytes, growth {:.4}",
+            "{} expanded, {} stored, {:.1} s, {} bytes, growth {:.4}{method}",
             self.expanded, self.stored, self.seconds, self.bytes, self.growth
         )
     }
@@ -39,6 +42,7 @@ impl Effort {
         for part in text.split(", ") {
             match part.split_once(' ')? {
                 ("growth", g) => e.growth = g.parse().ok()?,
+                ("by", "layers") => e.layers = true,
                 (n, "expanded") => e.expanded = n.parse().ok()?,
                 (n, "stored") => e.stored = n.parse().ok()?,
                 (n, "s") => e.seconds = n.parse().ok()?,
@@ -253,14 +257,17 @@ mod tests {
 
     #[test]
     fn effort_reads_back() {
-        let e = Effort {
-            expanded: 127_659_485,
-            stored: 85_795_420,
-            seconds: 27.7,
-            bytes: 2_697_000_000,
-            growth: 1.2512,
-        };
-        assert_eq!(Effort::parse(&e.text()), Some(e));
+        for layers in [false, true] {
+            let e = Effort {
+                expanded: 127_659_485,
+                stored: 85_795_420,
+                seconds: 27.7,
+                bytes: 2_697_000_000,
+                growth: 1.2512,
+                layers,
+            };
+            assert_eq!(Effort::parse(&e.text()), Some(e));
+        }
         assert_eq!(Effort::parse("12 expanded, 3 kilos"), None);
     }
 }
