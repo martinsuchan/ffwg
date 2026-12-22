@@ -11,6 +11,7 @@ use crate::physics::{Rules, State};
 use std::cell::RefCell;
 
 const WALL: u8 = u8::MAX;
+const WALL_BIT: u64 = 1 << 63;
 
 pub struct StuckItems {
     /// Items that some critter of the room can push.
@@ -19,6 +20,8 @@ pub struct StuckItems {
     /// A snail takes along the item it sits on.
     snails: bool,
     items: u64,
+    /// The room without items: 0 free, WALL.
+    walls: Vec<u8>,
 }
 
 impl StuckItems {
@@ -40,6 +43,20 @@ impl StuckItems {
             floating: set(&|w| w == Weight::Floating),
             snails: species().any(|s| s == Species::Snail),
             items: set(&|_| true),
+            walls: (rules.walls.iter())
+                .map(|&w| if w == 0 { 0 } else { WALL })
+                .collect(),
+        }
+    }
+
+    /// Takes nothing for stuck.
+    pub fn none() -> StuckItems {
+        StuckItems {
+            pushable: 0,
+            floating: 0,
+            snails: false,
+            items: 0,
+            walls: Vec::new(),
         }
     }
 
@@ -48,42 +65,56 @@ impl StuckItems {
         thread_local! {
             static GRID: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
         }
+        let mut stuck = s.placed & self.items;
+        if stuck == 0 {
+            return 0;
+        }
+        let mut near = Near {
+            ahead: [[0; 4]; 64],
+            open: [0; 4],
+        };
         GRID.with_borrow_mut(|grid| {
-            // 0 free, WALL, else 1 + number of an item taken for stuck.
+            // 0 free, WALL, else 1 + number of an item.
             grid.clear();
-            grid.extend(rules.walls.iter().map(|&w| if w == 0 { 0 } else { WALL }));
-            let mut stuck = s.placed & self.items;
-            let paint = |grid: &mut Vec<u8>, m: usize, value: u8| {
-                for &c in &rules.movers[m].cells {
-                    grid[(s.pos[m] + c) as usize] = value;
-                }
-            };
+            grid.extend_from_slice(&self.walls);
             for m in bits(stuck) {
-                paint(grid, m, m as u8 + 1);
-            }
-            loop {
-                let mut moves = 0;
-                for d in Dir::ALL {
-                    moves |= self.can_shift(rules, grid, s, stuck, d);
-                }
-                if moves == 0 {
-                    return stuck;
-                }
-                stuck &= !moves;
-                for m in bits(moves) {
-                    paint(grid, m, 0);
+                for &c in &rules.movers[m].cells {
+                    grid[(s.pos[m] + c) as usize] = m as u8 + 1;
                 }
             }
-        })
+            for m in bits(stuck) {
+                for (d, front) in rules.movers[m].front.iter().enumerate() {
+                    for &c in front {
+                        match grid[(s.pos[m] + c) as usize] {
+                            0 => near.open[d] |= 1 << m,
+                            WALL => near.ahead[m][d] |= WALL_BIT,
+                            i => near.ahead[m][d] |= 1 << (i - 1),
+                        }
+                    }
+                }
+            }
+        });
+        loop {
+            let mut moves = 0;
+            for d in Dir::ALL {
+                moves |= self.can_shift(&near, stuck, d);
+            }
+            if moves == 0 {
+                return stuck;
+            }
+            stuck &= !moves;
+            // Their cells count as free from now on.
+            for m in bits(stuck) {
+                for d in 0..4 {
+                    near.open[d] |= ((near.ahead[m][d] & moves != 0) as u64) << m;
+                }
+            }
+        }
     }
 
     /// Items of `stuck` that something could shift in direction `d`, pushing others of them
     /// along.
-    fn can_shift(&self, rules: &Rules, grid: &[u8], s: &State, stuck: u64, d: Dir) -> u64 {
-        let side = |m: usize, d: Dir| {
-            let cells = rules.movers[m].front[d as usize].iter();
-            cells.map(move |c| grid[(s.pos[m] + c) as usize])
-        };
+    fn can_shift(&self, near: &Near, stuck: u64, d: Dir) -> u64 {
         // Those not held by a wall somewhere ahead.
         let mut loose = match d {
             Dir::Down => stuck,
@@ -91,10 +122,11 @@ impl StuckItems {
             Dir::Up if self.floating != 0 => stuck,
             _ => stuck & (self.pushable | if self.snails { !0 } else { 0 }),
         };
+        let d = d as usize;
         loop {
             let before = loose;
             for m in bits(before) {
-                if side(m, d).any(|c| c == WALL || c != 0 && loose >> (c - 1) & 1 == 0) {
+                if near.ahead[m][d] & (WALL_BIT | stuck & !loose) != 0 {
                     loose &= !(1 << m);
                 }
             }
@@ -102,30 +134,38 @@ impl StuckItems {
                 break;
             }
         }
-        if d == Dir::Down {
+        if d == Dir::Down as usize {
             return loose;
         }
         // Those with room for something that pushes, or that rise by themselves.
-        let mut moves = 0;
-        for m in bits(loose) {
-            let begins = side(m, d.opposite()).any(|c| c == 0)
-                || d == Dir::Up && self.floating >> m & 1 != 0
-                || self.snails && Dir::ALL.iter().any(|&e| side(m, e).any(|c| c == 0));
-            moves |= (begins as u64) << m;
+        let [left, right, up, down] = near.open;
+        let mut begins = near.open[Dir::ALL[d].opposite() as usize];
+        if d == Dir::Up as usize {
+            begins |= self.floating;
         }
+        if self.snails {
+            begins |= left | right | up | down;
+        }
+        let mut moves = loose & begins;
         // And all that these push.
-        loop {
-            let before = moves;
-            for m in bits(before) {
-                for c in side(m, d).filter(|&c| c != 0) {
-                    moves |= 1 << (c - 1);
-                }
-            }
-            if moves == before {
-                return moves;
-            }
+        let mut todo = moves;
+        while todo != 0 {
+            let m = todo.trailing_zeros() as usize;
+            todo &= todo - 1;
+            let new = near.ahead[m][d] & stuck & !moves;
+            moves |= new;
+            todo |= new;
         }
+        moves
     }
+}
+
+/// What is next to the items.
+struct Near {
+    /// Item -> direction -> items there, and walls as `WALL_BIT`.
+    ahead: [[u64; 4]; 64],
+    /// Direction -> items with a free cell there.
+    open: [u64; 4],
 }
 
 /// The numbers of the bits set.

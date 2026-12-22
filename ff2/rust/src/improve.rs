@@ -33,7 +33,7 @@ use std::io::Write;
 use std::path::Path as FilePath;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Mode {
@@ -80,7 +80,7 @@ impl Mode {
 
 /// Raise when the rules or the bounds change in a way the fingerprint of a room may miss: the
 /// files of windows searched before are then made anew.
-const WINDOWS_VERSION: u64 = 1;
+const WINDOWS_VERSION: u64 = 3;
 
 /// A window by its first state: the last state, the length and, for a mode that keeps to the plan,
 /// the hash of all states (`Path::span`); 0 otherwise.
@@ -165,6 +165,8 @@ pub struct Improver<'a> {
     all_stars: bool,
     pub guard: Option<&'a MemoryGuard>,
     pub deadline: Option<Instant>,
+    /// With it, `improve` stops after so long without a gain, and at the latest at the second one.
+    patience: Option<(Duration, Option<Instant>)>,
     /// Windows known to have no shorter way, by mode and the hash of the first state.
     proven: HashMap<(Mode, u64), Vec<Far>>,
     /// Windows where a search took all the states it was given, and the most it was given.
@@ -189,6 +191,7 @@ impl<'a> Improver<'a> {
             all_stars,
             guard: None,
             deadline: None,
+            patience: None,
             proven: HashMap::new(),
             stopped: HashMap::new(),
             usual: HashMap::new(),
@@ -299,7 +302,8 @@ impl<'a> Improver<'a> {
     /// walk through the room shows them.
     fn fingerprint(&self) -> u64 {
         let rules = self.rules;
-        let mut h = mix(WINDOWS_VERSION ^ (self.all_stars as u64) << 8);
+        let mut h =
+            mix(WINDOWS_VERSION ^ (self.all_stars as u64) << 8 ^ (rules.uncounted as u64) << 9);
         h = mix(h ^ hash_bytes(format!("{:?}", rules.level).as_bytes()));
         let back = Estimate::toward(rules, self.codec, &mut Fields::default(), &rules.start);
         let mut room = Room::new(rules);
@@ -323,14 +327,31 @@ impl<'a> Improver<'a> {
         h
     }
 
+    /// Stop after `idle` without a gain. A deadline set before stays the latest end.
+    pub fn stop_when_idle(&mut self, idle: Duration) {
+        self.patience = Some((idle, self.deadline));
+        self.gained();
+    }
+
+    /// A shorter solution was found, so the time without a gain begins anew.
+    fn gained(&mut self) {
+        if let Some((idle, last)) = self.patience {
+            let end = Instant::now() + idle;
+            self.deadline = Some(last.map_or(end, |l| l.min(end)));
+        }
+    }
+
     pub fn late(&self) -> bool {
         self.deadline.is_some_and(|d| Instant::now() >= d)
     }
 
     fn key(&self, s: &State, bytes: &mut Vec<u8>) -> u64 {
+        // The numbers of odd cells differ from run to run, their contents do not.
+        let odd = (s.odd.iter()).fold(0, |h, &(c, v)| mix(h ^ (c as u64) << 8 ^ v as u64));
         self.codec.layout(s, bytes);
+        bytes.truncate(bytes.len() - crate::codec::ODD_BYTES);
         let c = self.codec.critters(s);
-        mix(hash_bytes(bytes) ^ mix(c as u64) ^ mix((c >> 64) as u64 ^ 0x5bd1)) | 1
+        mix(odd ^ hash_bytes(bytes) ^ mix(c as u64) ^ mix((c >> 64) as u64 ^ 0x5bd1)) | 1
     }
 
     /// Replays a solution and cuts out the loops.
@@ -364,6 +385,7 @@ impl<'a> Improver<'a> {
 
     fn replay(&self, moves: &[Move]) -> Result<Path, String> {
         let mut room = Room::new(self.rules);
+        room.looks = self.rules.start_looks;
         let mut path = Path {
             moves: Vec::new(),
             states: Vec::new(),
@@ -376,7 +398,7 @@ impl<'a> Improver<'a> {
             path.states.push(room.state.clone());
             path.keys.push(self.key(&room.state, &mut bytes));
             path.moves.push((c, d));
-            let outcome = room.step(c as usize, d);
+            let outcome = room.play(c as usize, d);
             match outcome {
                 Outcome::Rest => room.commit(),
                 Outcome::Solved => {
@@ -434,13 +456,14 @@ impl<'a> Improver<'a> {
     /// are given to the critter that now stands in the old one's place.
     fn splice(&self, path: &Path, gains: &[Gain]) -> Result<Vec<Move>, String> {
         let mut room = Room::new(self.rules);
+        room.looks = self.rules.start_looks;
         let mut map: Vec<u8> = (0..self.rules.critters as u8).collect();
         let mut out = Vec::new();
         let mut play = |m: &[Move], map: &[u8], room: &mut Room| {
             for &(c, d) in m {
                 let c = map[c as usize];
                 out.push((c, d));
-                match room.step(c as usize, d) {
+                match room.play(c as usize, d) {
                     Outcome::Rest => room.commit(),
                     Outcome::Solved => {}
                     o => return Err(format!("spliced move {}: {o:?}", out.len())),
@@ -640,8 +663,8 @@ impl<'a> Improver<'a> {
             }
             gains.extend(gain);
         }
-        if count > 0 {
-            let usual = (total / count).clamp(8, 400);
+        if let Some(usual) = total.checked_div(count) {
+            let usual = usual.clamp(8, 400);
             if self.usual.insert((mode, budget), usual) != Some(usual) {
                 (self.unwritten).push(format!("L {} {budget} {usual}\n", mode.text()));
             }
@@ -1064,6 +1087,7 @@ impl<'a> Improver<'a> {
             }
             if p.len() < best.len() {
                 best = p.clone();
+                self.gained();
                 found(&best, "wander");
             }
             let slack = best.len() / 100 + self.random(3);
@@ -1115,6 +1139,7 @@ impl<'a> Improver<'a> {
                     // The path has changed, and what is near it.
                     Ok(p) => {
                         path = p;
+                        self.gained();
                         found(&path, &format!("whole {depth}"));
                     }
                     Err(e) => {
@@ -1161,6 +1186,7 @@ impl<'a> Improver<'a> {
                     let n = path.len();
                     if let Some(p) = self.straighten(&path, budget / 4) {
                         path = p;
+                        self.gained();
                         found(&path, &format!("{} straighten", budget / 4));
                     }
                     for mode in modes {
@@ -1168,6 +1194,7 @@ impl<'a> Improver<'a> {
                             && let Some(p) = self.pass(&path, mode, budget, false)
                         {
                             path = p;
+                            self.gained();
                             found(&path, &format!("{budget} {mode:?}"));
                         }
                     }
@@ -1184,6 +1211,7 @@ impl<'a> Improver<'a> {
                 }
                 path = self.shuffle(&path, path.len() * 20, idle % 2 == 0);
                 if path.len() < n {
+                    self.gained();
                     found(&path, "drift");
                 }
             }

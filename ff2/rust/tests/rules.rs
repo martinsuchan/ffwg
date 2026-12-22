@@ -8,10 +8,13 @@
 
 use ff2solve::codec::Codec;
 use ff2solve::estimate::{Estimate, NEVER};
+use ff2solve::keys;
+use ff2solve::layers::{LayerOptions, LayerSearch};
 use ff2solve::level::{Beam, Dir, Goal, Kind, Level, Object, Species, Weight};
 use ff2solve::physics::{self, Rules};
 use ff2solve::reference::{self, Outcome};
 use ff2solve::search::{End, Finish, Options, Search};
+use ff2solve::solution::{self, Free};
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
@@ -167,7 +170,7 @@ fn play(level: &Level, moves: &str) -> (Outcome, String) {
         assert_eq!(outcome, Outcome::Rest, "before move {} of {moves}", k + 1);
         let m: Vec<char> = m.chars().collect();
         let of = |&c: &usize| level.objects[c].name.starts_with(m[0]);
-        let critter = level.critters.iter().position(|c| of(c)).unwrap();
+        let critter = level.critters.iter().position(of).unwrap();
         let dir = Dir::from_letter(m[1]).unwrap();
         outcome = slow.step(critter, dir);
         let got = fast.step(critter, dir);
@@ -241,26 +244,27 @@ fn estimate_fits(level: &Level, shortest: u32) {
         room.load(&s);
         for c in 0..rules.critters {
             for d in Dir::ALL {
-                let left = match room.step(c, d) {
-                    physics::Outcome::Rest => {
-                        if known.insert(key(&room.state)) {
-                            todo.push_back((room.state.clone(), moves + 1));
+                room.results(c, d, |room, outcome| {
+                    let left = match outcome {
+                        physics::Outcome::Rest => {
+                            if known.insert(key(&room.state)) {
+                                todo.push_back((room.state.clone(), moves + 1));
+                            }
+                            of(&room.state)
                         }
-                        of(&room.state)
-                    }
-                    physics::Outcome::Solved if room.state.stars == 0 => {
-                        solved.get_or_insert(moves);
-                        0
-                    }
-                    _ => NEVER,
-                };
-                assert!(
-                    left == NEVER || here <= left + 1,
-                    "{here}, but {left} after {c}{d:?} from {:?}, stars {:b}",
-                    s.pos,
-                    s.stars
-                );
-                room.undo();
+                        physics::Outcome::Solved if room.state.stars == 0 => {
+                            solved.get_or_insert(moves);
+                            0
+                        }
+                        _ => NEVER,
+                    };
+                    assert!(
+                        left == NEVER || here <= left + 1,
+                        "{here}, but {left} after {c}{d:?} from {:?}, stars {:b}",
+                        s.pos,
+                        s.stars
+                    );
+                });
             }
         }
     }
@@ -473,6 +477,15 @@ fn crab_lifts_its_load_when_stepping_up() {
 }
 
 #[test]
+fn crab_falls_out_and_takes_a_star_by_itself() {
+    // The first step brings the crab partly outside. It leaves by itself, and as it does it takes
+    // the star. The estimate counted these steps as moves.
+    estimate_fits(&room("...... ...kkk ...kkk ...... ....#*"), 1);
+    estimate_fits(&room("....... ...kkk. ...kkk. ....... .....#*"), 2);
+    estimate_fits(&room("....... .kkk... .kkk... ...#.#*"), 4);
+}
+
+#[test]
 fn crab_takes_a_star_while_rising_onto_a_step() {
     // The star is above the crab, not where the crab ends. One move takes both, which the
     // estimate once counted as two.
@@ -582,6 +595,90 @@ fn ice_rises_and_is_held_down() {
     rest(&r, "sR", "###### #F...# #.sss# #....# ######");
     let r = room("###### #....# #...F# #sssA# ######");
     rest(&r, "", "###### #...F# #....# #sssA# ######");
+}
+
+#[test]
+fn snail_falls_out_of_the_room_with_its_item() {
+    // The snail crawls up onto the lower cell of A, and A slides off the wall with it. When both
+    // are partly outside, the snail takes one more step by itself, along A and not downward.
+    let r = room("........... ........... ........... .....A..... ....A...... ........... ....n...... .....#.....")
+        .with('n', |o| o.stick = Some(Dir::Right));
+    ends(&r, "nR", Outcome::Rest);
+    // Here the item is under the snail and the turtle, and the first way counts for the grid too:
+    // the snail and H overlap for a while.
+    let r =
+        room("....... ..H..t. ...Hn.. ....... ...#...").with('n', |o| o.stick = Some(Dir::Left));
+    ends(&r, "tL tL tL tL tD nR tR nL", Outcome::Rest);
+}
+
+#[test]
+fn a_snail_can_be_turned_before_it_falls_out() {
+    // The last step of the snail by itself goes the way it looks. The player can turn it before
+    // for free, so both ways count, and the shortest solution here needs the snail turned before
+    // the third move. The solution does not say so; the replay finds it, and the keys have it.
+    let r = room("........ ......A. ....nA#. .....s..").with('n', |o| o.stick = Some(Dir::Right));
+    estimate_fits(&r, 4);
+    let moves = solution::parse("0R 1L 0LD").unwrap();
+    let (room, turns) = solution::replay(&r, &moves).unwrap();
+    assert_eq!(room.stars_left(), 0);
+    assert_eq!(turns, [vec![], vec![], vec![Free::Turn(1)], vec![]]);
+    let mut slow = reference::Room::new(&r);
+    let plain: Vec<Outcome> = moves
+        .iter()
+        .map(|&(c, d)| slow.step(c as usize, d))
+        .collect();
+    assert_ne!(plain.last(), Some(&Solved), "no turn is needed");
+    // Small fish, snail, small fish: the snail's row is its move and then the turn.
+    let rows = keys::rows(&r, &moves).unwrap();
+    let keys: String = rows.iter().map(|row| row.key).collect();
+    let snail: Vec<bool> = rows[1].presses.iter().map(|p| p.turn).collect();
+    assert_eq!((keys.as_str(), snail), ("171", vec![false, true]));
+}
+
+#[test]
+fn a_solution_that_needs_a_turn_by_hand_does_not_play_back() {
+    // The snail falls out of the room behind A if it looks to the right. Else the player has to
+    // turn it first, which the game neither counts nor stores, so its playback fails.
+    let look = |look: Dir| {
+        room("........ ......A. .....A#. .....ns.").with('n', |o| {
+            o.stick = Some(Dir::Up);
+            o.look = Some(look);
+        })
+    };
+    let shortest = |rules: Rules| {
+        let codec = Codec::new(&rules).unwrap();
+        let estimate = Estimate::new(&rules, &codec, true);
+        let aim = Finish {
+            estimate: &estimate,
+            all_stars: true,
+        };
+        let a = Search::new(&rules, &codec, &aim).run(&rules.start, &Options::default());
+        let options = LayerOptions {
+            max_moves: 12,
+            ..LayerOptions::default()
+        };
+        let layers = LayerSearch::new(&rules, &codec, options).unwrap();
+        let b = layers.run(&rules.start, &aim).report;
+        [a.end, b.end].map(|end| match end {
+            End::Found(moves) => moves,
+            end => panic!("{end:?}"),
+        })
+    };
+    // The usual rules try both looks. Their solution is a bound, and where it does not play back,
+    // the strict ones find one that does.
+    for (dir, usual, strict) in [(Dir::Right, 2, 2), (Dir::Left, 2, 6)] {
+        let r = look(dir);
+        let level = Arc::new(r.clone());
+        for moves in shortest(Rules::new(level.clone()).unwrap()) {
+            assert_eq!(moves.len(), usual);
+            assert!(solution::verify_uncounted(&r, &moves).is_ok());
+            assert_eq!(solution::verify(&r, &moves).is_ok(), usual == strict);
+        }
+        for moves in shortest(Rules::strict(level).unwrap()) {
+            assert_eq!(moves.len(), strict);
+            assert!(solution::verify(&r, &moves).is_ok());
+        }
+    }
 }
 
 #[test]
@@ -734,4 +831,89 @@ fn a_load_can_sink_into_a_big_fish_and_stay_there() {
         "nL sR",
         "############# #...........# #...........# #.bbbbA....A# #.bbbb......# #....sssccA.# #........nA.# #############",
     );
+}
+
+/// The same room with A drawn elsewhere, also over others.
+fn with_item(level: Level, picture: &str) -> Level {
+    let mut level = level.with('A', |o| *o = object('A', &rows(picture)));
+    level.finish().unwrap();
+    level
+}
+
+#[test]
+fn an_item_hidden_by_a_fish_falls_into_the_wall_below() {
+    // The wall does not find A in the cells above it, so nothing holds A. Once it has sunk in, the
+    // wall below it does.
+    let r = room("......A .bbbb.. ####### #######");
+    let r = with_item(r, "....... ....A.. ....... .......");
+    rest(&r, "bL", "....... bbbb... ####A## #######");
+    // Below the room a wall goes on, but nothing rests on that part.
+    let r = room("......A .bbbb.. #######");
+    let r = with_item(r, "....... ....A.. .......");
+    rest(&r, "bL", "....... bbbb... #######");
+}
+
+#[test]
+fn what_a_fish_leaves_behind_is_lost_from_the_grid() {
+    // The fish swims away and takes the cell it shared with A along: s swims into it.
+    let r = room("....s..A ........ .bbbb... ########");
+    let r = with_item(r, "........ ........ ....AA.. ........");
+    rest(&r, "bL", "....s... ........ bbbbAA.. ########");
+    rest(&r, "bL sD sD", "........ ........ bbbbsA.. ########");
+    // A crab that cannot step up makes the game draw the room anew, which costs no move, and A is
+    // whole again. So the same move has two results.
+    let r = room("....s..# A......# .bbbb.c# ########");
+    let r = with_item(r, "........ ........ ....AA.. ........");
+    let rules = Rules::with_uncounted(Arc::new(r.clone())).unwrap();
+    let mut fast = physics::Room::new(&rules);
+    let number = |c: char| {
+        let mut all = r.critters.iter();
+        let named = |&i: &usize| r.objects[i].name.starts_with(c);
+        all.position(named).unwrap()
+    };
+    for (c, d) in [('b', Dir::Left), ('s', Dir::Down)] {
+        assert_eq!(fast.step(number(c), d), Outcome::Rest);
+        fast.commit();
+    }
+    let mut results = Vec::new();
+    fast.results(number('s'), Dir::Down, |_, o| results.push(o));
+    assert_eq!(results, [Outcome::Rest, Outcome::Blocked]);
+}
+
+#[test]
+fn a_fish_lost_from_the_grid_takes_a_star_once_it_is_drawn_again() {
+    // A hides s, which stands on a star. When b pushes A up, the cell is empty in the grid.
+    let mut r = room("*......# ...s...# A.b...c# ########");
+    let a = r.objects.iter().position(|o| o.name == "A").unwrap();
+    let mut a = r.objects.remove(a);
+    (a.shape, a.x, a.y) = ("XX".into(), 2, 1);
+    r.objects.push(a);
+    let star = r.objects.iter_mut().find(|o| o.is_star()).unwrap();
+    (star.x, star.y) = (3, 1);
+    r.finish().unwrap();
+    let rules = Rules::with_uncounted(Arc::new(r.clone())).unwrap();
+    let mut fast = physics::Room::new(&rules);
+    let number = |c: &str| {
+        let mut all = r.critters.iter();
+        all.position(|&i| r.objects[i].name == c).unwrap()
+    };
+    assert_eq!(fast.step(number("b"), Dir::Up), Outcome::Rest);
+    fast.commit();
+    // The crab's step in vain makes the game draw s again, and a turn of a fish lets it take the
+    // star, though nothing moves. Else it swims away from the star.
+    let mut stars = Vec::new();
+    fast.results(number("s"), Dir::Right, |room, o| {
+        assert_eq!(o, Outcome::Rest);
+        stars.push(room.base().stars.count_ones() - room.state.stars.count_ones());
+    });
+    assert_eq!(stars, [0, 0, 1]);
+    let moves = [(number("b"), Dir::Up), (number("s"), Dir::Right)];
+    let mut slow = reference::Room::new(&r);
+    slow.step(moves[0].0, moves[0].1);
+    let ways = solution::free_ways(&slow, moves[1].0, moves[1].1);
+    let taken = ways.into_iter().map(|(_, mut room)| {
+        room.step(moves[1].0, moves[1].1);
+        r.stars() - room.stars_left()
+    });
+    assert_eq!(taken.collect::<Vec<_>>(), [0, 0, 1]);
 }

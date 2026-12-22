@@ -11,7 +11,9 @@
 //!
 //! Items that can never move again (`stuck`) are walls for all distances. Which ones are stuck
 //! depends only on the layout, so each layout carries a tag naming its map of distances. The
-//! set of stuck items only grows, which keeps the bound consistent.
+//! set of stuck items only grows, which keeps the bound consistent. But where movers can share
+//! cells (`Rules::may_share`), others can go through a stuck item that got lost from the game's
+//! grid. So there nothing counts as stuck in the estimate for the whole room.
 //!
 //! Where a marked object has to be moved, nobody has a place to go. There `contact` counts
 //! the moves until something can happen to it.
@@ -21,6 +23,8 @@ use crate::contact::Contact;
 use crate::level::*;
 use crate::physics::{Rules, State};
 use crate::stuck::{StuckItems, bits};
+use rustc_hash::FxHashMap;
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -51,7 +55,7 @@ enum OnStuck {
     Walls {
         maps: Box<[OnceLock<Map>]>,
         /// Cells of the stuck items and the goal items among them -> number of the map.
-        numbers: Mutex<HashMap<Vec<i32>, u32>>,
+        numbers: Mutex<FxHashMap<Vec<i32>, u32>>,
         most: usize,
     },
     /// Each has to be where an equal item is in the target.
@@ -187,6 +191,12 @@ fn distances(
             if p < 0 || p as usize >= dist.len() || !codec.reachable(m, p) {
                 continue;
             }
+            // A critter partly outside goes on by itself, and can fall on the way.
+            let cost = if m < rules.critters && rules.leaves(m, p, dx, dy) {
+                0
+            } else {
+                cost
+            };
             if here + cost < dist[p as usize] && fits(p) {
                 dist[p as usize] = here + cost;
                 if cost == 0 {
@@ -238,6 +248,9 @@ impl<'a> Estimate<'a> {
             Vec::new(),
             on_stuck,
         );
+        if rules.may_share() {
+            e.items_stuck = StuckItems::none();
+        }
         let marked: Vec<usize> = (0..rules.movers.len())
             .filter(|&m| rules.is_goal(m))
             .collect();
@@ -414,24 +427,30 @@ impl<'a> Estimate<'a> {
         if bits(stuck & self.items).any(|m| !arrived(m)) {
             return DEAD;
         }
-        let mut cells: Vec<i32> = bits(stuck)
-            .flat_map(|m| self.rules.movers[m].cells.iter().map(move |c| s.pos[m] + c))
-            .collect();
-        cells.sort_unstable();
-        let number = {
-            let mut numbers = numbers.lock().unwrap();
-            match numbers.get(&cells) {
-                Some(&n) => n,
-                None if numbers.len() + 1 < most => {
-                    let n = numbers.len() as u32 + 1;
-                    numbers.insert(cells.clone(), n);
-                    n
-                }
-                None => return 0,
+        thread_local! {
+            static CELLS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
+        }
+        CELLS.with_borrow_mut(|cells| {
+            cells.clear();
+            for m in bits(stuck) {
+                cells.extend(self.rules.movers[m].cells.iter().map(|c| s.pos[m] + c));
             }
-        };
-        maps[number as usize].get_or_init(|| self.map(&cells));
-        number
+            cells.sort_unstable();
+            let number = {
+                let mut numbers = numbers.lock().unwrap();
+                match numbers.get(&cells[..]) {
+                    Some(&n) => n,
+                    None if numbers.len() + 1 < most => {
+                        let n = numbers.len() as u32 + 1;
+                        numbers.insert(cells.clone(), n);
+                        n
+                    }
+                    None => return 0,
+                }
+            };
+            maps[number as usize].get_or_init(|| self.map(cells));
+            number
+        })
     }
 
     /// The distances with some more cells blocked.

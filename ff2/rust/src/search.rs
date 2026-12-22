@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 const PARTITION_BITS: u32 = 6;
 const PARTITIONS: usize = 1 << PARTITION_BITS;
 const LOCAL_BITS: u32 = 32 - PARTITION_BITS;
+const LOCAL: u32 = (1 << LOCAL_BITS) - 1;
 const CHUNK_BITS: u32 = 12;
 const ROOT: u32 = u32::MAX;
 /// Set in the `moves` of a record when the state was expanded.
@@ -189,16 +190,32 @@ pub fn table_growth(
         .sum()
 }
 
+/// A state on its way to its partition. There are more of these than of new states, so they are
+/// kept to 32 bytes.
 #[derive(Clone, Copy)]
 struct Child {
-    critters: Critters,
-    hash: u64,
+    /// The lower and the upper half.
+    critters: [u64; 2],
     layout: u32,
     parent: u32,
+    /// See `Partition::slot`.
+    slot: u32,
     moves: u16,
     /// Group in which to expand it.
-    f: u32,
+    f: u16,
 }
+
+impl Child {
+    fn critters(&self) -> Critters {
+        (self.critters[1] as Critters) << 64 | self.critters[0] as Critters
+    }
+}
+
+/// The head of a record: layout u32, parent u32, moves u16 (top bit: expanded).
+const HEAD: usize = 10;
+/// A record with the longest key. Records are read and written in this size, which is quicker
+/// than in their own, so the chunks have some bytes to spare at the end.
+const LONGEST: usize = HEAD + 16;
 
 #[derive(Clone, Copy)]
 struct Open {
@@ -211,11 +228,14 @@ struct Open {
 /// A part of the store with its own hash table and queues.
 struct Partition {
     number: u32,
-    /// layout u32, parent u32, moves u16 (top bit: expanded), critters.
+    /// Records: the head, then as many bytes of the critters as they need.
     chunks: Vec<Box<[u8]>>,
     record: usize,
+    /// The bits of the critters that belong to a record.
+    mask: Critters,
     len: usize,
-    /// Open addressing: 0 = empty, else local index + 1.
+    /// Open addressing: 0 = empty, else local index + 1, and above it the upper bits of
+    /// `Child::slot`. So hardly any record of another state has to be fetched.
     slots: Vec<u32>,
     /// No memory to double the table: fill it further, see `most_states`.
     crowded: bool,
@@ -231,7 +251,10 @@ impl Partition {
         Partition {
             number,
             chunks: Vec::new(),
-            record: 10 + critter_bytes,
+            record: HEAD + critter_bytes,
+            mask: Critters::MAX
+                .checked_shr(128 - 8 * critter_bytes as u32)
+                .unwrap_or(0),
             len: 0,
             slots: vec![0; 64],
             crowded: false,
@@ -241,35 +264,43 @@ impl Partition {
         }
     }
 
-    fn at(&self, i: usize) -> &[u8] {
+    /// Record number `i`, and what follows it.
+    #[inline(always)]
+    fn at(&self, i: usize) -> &[u8; LONGEST] {
         let k = (i & ((1 << CHUNK_BITS) - 1)) * self.record;
-        &self.chunks[i >> CHUNK_BITS][k..k + self.record]
+        self.chunks[i >> CHUNK_BITS][k..k + LONGEST]
+            .try_into()
+            .unwrap()
     }
 
-    fn at_mut(&mut self, i: usize) -> &mut [u8] {
+    #[inline(always)]
+    fn at_mut(&mut self, i: usize) -> &mut [u8; LONGEST] {
         let k = (i & ((1 << CHUNK_BITS) - 1)) * self.record;
-        &mut self.chunks[i >> CHUNK_BITS][k..k + self.record]
+        (&mut self.chunks[i >> CHUNK_BITS][k..k + LONGEST])
+            .try_into()
+            .unwrap()
     }
 
-    fn key(r: &[u8]) -> (u32, Critters) {
-        let mut c = [0u8; 16];
-        c[..r.len() - 10].copy_from_slice(&r[10..]);
+    #[inline(always)]
+    fn key(&self, r: &[u8; LONGEST]) -> (u32, Critters) {
         (
             u32::from_le_bytes(r[..4].try_into().unwrap()),
-            Critters::from_le_bytes(c),
+            Critters::from_le_bytes(r[HEAD..].try_into().unwrap()) & self.mask,
         )
     }
 
-    fn parent(r: &[u8]) -> u32 {
+    fn parent(r: &[u8; LONGEST]) -> u32 {
         u32::from_le_bytes(r[4..8].try_into().unwrap())
     }
 
-    fn moves(r: &[u8]) -> u16 {
+    fn moves(r: &[u8; LONGEST]) -> u16 {
         u16::from_le_bytes(r[8..10].try_into().unwrap())
     }
 
-    fn slot(hash: u64) -> usize {
-        (hash >> PARTITION_BITS) as usize
+    /// Where to look for a state in the table, as far as a table can ever need it: a partition
+    /// has less than 2^LOCAL_BITS states.
+    fn slot(hash: u64) -> u32 {
+        (hash >> PARTITION_BITS) as u32
     }
 
     fn enqueue(&mut self, f: usize, local: usize) {
@@ -286,11 +317,13 @@ impl Partition {
             self.grow();
         }
         let mask = self.slots.len() - 1;
-        let mut s = Self::slot(c.hash) & mask;
+        let mut s = c.slot as usize & mask;
+        let key = (c.layout, c.critters());
         while self.slots[s] != 0 {
-            let i = self.slots[s] as usize - 1;
-            let r = self.at_mut(i);
-            if Self::key(r) == (c.layout, c.critters) {
+            let v = self.slots[s];
+            let i = (v & LOCAL) as usize - 1;
+            if (v ^ c.slot) & !LOCAL == 0 && self.key(self.at(i)) == key {
+                let r = self.at_mut(i);
                 if c.moves < Self::moves(r) & !CLOSED {
                     r[4..8].copy_from_slice(&c.parent.to_le_bytes());
                     r[8..10].copy_from_slice(&c.moves.to_le_bytes());
@@ -303,16 +336,17 @@ impl Partition {
         let i = self.len;
         assert!(i + 1 < 1 << LOCAL_BITS, "too many states");
         if i & ((1 << CHUNK_BITS) - 1) == 0 {
-            self.chunks.push(vec![0; self.record << CHUNK_BITS].into());
+            let bytes = (self.record << CHUNK_BITS) + LONGEST - self.record;
+            self.chunks.push(vec![0; bytes].into());
         }
-        self.slots[s] = i as u32 + 1;
+        self.slots[s] = c.slot & !LOCAL | (i as u32 + 1);
         self.len += 1;
         let r = self.at_mut(i);
         r[..4].copy_from_slice(&c.layout.to_le_bytes());
         r[4..8].copy_from_slice(&c.parent.to_le_bytes());
         r[8..10].copy_from_slice(&c.moves.to_le_bytes());
-        let n = r.len() - 10;
-        r[10..].copy_from_slice(&c.critters.to_le_bytes()[..n]);
+        // What goes beyond the record belongs to the next ones, which are still to be written.
+        r[HEAD..].copy_from_slice(&key.1.to_le_bytes());
         self.enqueue(f, i);
     }
 
@@ -321,12 +355,13 @@ impl Partition {
         self.slots = Vec::new();
         let mut slots = vec![0u32; size];
         for i in 0..self.len {
-            let (layout, critters) = Self::key(self.at(i));
-            let mut s = Self::slot(hash_state(layout, critters)) & (size - 1);
+            let (layout, critters) = self.key(self.at(i));
+            let slot = Self::slot(hash_state(layout, critters));
+            let mut s = slot as usize & (size - 1);
             while slots[s] != 0 {
                 s = (s + 1) & (size - 1);
             }
-            slots[s] = i as u32 + 1;
+            slots[s] = slot & !LOCAL | (i as u32 + 1);
         }
         self.slots = slots;
     }
@@ -349,7 +384,7 @@ impl Partition {
                 continue;
             }
             r[8..10].copy_from_slice(&(moves | CLOSED).to_le_bytes());
-            let (layout, critters) = Self::key(r);
+            let (layout, critters) = self.key(self.at(local as usize));
             let id = local << PARTITION_BITS | self.number;
             self.opened.push(Open {
                 critters,
@@ -363,7 +398,7 @@ impl Partition {
 
     fn bytes(&self) -> usize {
         let queues: usize = self.queues.iter().map(|q| q.capacity() * 4).sum();
-        (self.chunks.len() * self.record << CHUNK_BITS) + self.slots.len() * 4 + queues
+        ((self.chunks.len() * self.record) << CHUNK_BITS) + self.slots.len() * 4 + queues
     }
 }
 
@@ -419,7 +454,7 @@ impl<'a> Search<'a> {
         let parallel = options.parallel && rayon::current_num_threads() > 1;
         let threads = rayon::current_num_threads();
         let batch_size = (options.max_states / 8).clamp(1 << 12, BATCH);
-        let mut tasks: Vec<Task> = (0..if parallel { threads * 4 } else { 1 })
+        let mut tasks: Vec<Task> = (0..if parallel { threads * 8 } else { 1 })
             .map(|_| Task {
                 room: Room::new(self.rules),
                 state: self.rules.start.clone(),
@@ -452,16 +487,19 @@ impl<'a> Search<'a> {
             let hash = hash_state(layout, critters);
             f = self.group(start, 0, estimate, options) as usize;
             let root = Child {
-                critters,
-                hash,
+                critters: [critters as u64, (critters >> 64) as u64],
                 layout,
                 parent: ROOT,
+                slot: Partition::slot(hash),
                 moves: 0,
-                f: f as u32,
+                f: f as u16,
             };
             store[hash as usize % PARTITIONS].add(&root, f);
         }
         let mut batch: Vec<Open> = Vec::new();
+        // The layout of each state of the batch and its number there, sorted. That is quicker
+        // than sorting the states.
+        let mut order: Vec<u64> = Vec::new();
         let mut last_report = Instant::now();
         let end = loop {
             // With the plain estimate f never goes down; a weighted one gives no such promise.
@@ -538,10 +576,12 @@ impl<'a> Search<'a> {
                 batch.extend_from_slice(&p.opened);
             }
             // States with the same layout follow each other.
+            order.clear();
+            order.extend((batch.iter().zip(0..)).map(|(o, k)| (o.layout as u64) << 32 | k));
             if parallel {
-                batch.par_sort_unstable_by_key(|o| (o.layout, o.id));
+                order.par_sort_unstable();
             } else {
-                batch.sort_unstable_by_key(|o| (o.layout, o.id));
+                order.sort_unstable();
             }
             progress.expanded += batch.len() as u64;
             let slice = batch.len().div_ceil(tasks.len()).max(1);
@@ -552,7 +592,7 @@ impl<'a> Search<'a> {
             for_each(parallel, &mut tasks, |i, t| {
                 let from = (i * slice).min(batch.len());
                 let to = (from + slice).min(batch.len());
-                let batch = &batch[from..to];
+                let states = order[from..to].iter().map(|&k| &batch[k as u32 as usize]);
                 let job = Job {
                     layouts: &layouts,
                     target,
@@ -560,7 +600,7 @@ impl<'a> Search<'a> {
                     limit,
                     options,
                 };
-                self.expand(t, batch, &job);
+                self.expand(t, states, &job);
             });
             for t in &mut tasks {
                 if let Some(found) = t.found.take()
@@ -575,13 +615,13 @@ impl<'a> Search<'a> {
                     let list = &t.out[i];
                     for (k, c) in list.iter().enumerate() {
                         if let Some(next) = list.get(k + 12) {
-                            let s = Partition::slot(next.hash) & (p.slots.len() - 1);
+                            let s = next.slot as usize & (p.slots.len() - 1);
                             prefetch(&p.slots[s]);
                         }
                         if let Some(next) = list.get(k + 5) {
-                            let s = p.slots[Partition::slot(next.hash) & (p.slots.len() - 1)];
-                            if s != 0 {
-                                prefetch(p.at(s as usize - 1).as_ptr());
+                            let s = p.slots[next.slot as usize & (p.slots.len() - 1)];
+                            if s != 0 && (s ^ next.slot) & !LOCAL == 0 {
+                                prefetch(p.at((s & LOCAL) as usize - 1).as_ptr());
                             }
                         }
                         p.add(c, c.f as usize);
@@ -612,7 +652,7 @@ impl<'a> Search<'a> {
                 let best = best.unwrap();
                 let moves = self.path(&store, &layouts, start, &best);
                 Report {
-                    end: End::Found(moves),
+                    end: moves.map_or(End::Stopped(LOST_WAY), End::Found),
                     bound: (f as u32).min(best.moves),
                     progress,
                     growth,
@@ -629,7 +669,7 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn expand(&self, t: &mut Task<'a>, batch: &[Open], job: &Job) {
+    fn expand<'b>(&self, t: &mut Task<'a>, states: impl Iterator<Item = &'b Open>, job: &Job) {
         t.out.iter_mut().for_each(Vec::clear);
         let options = job.options;
         let mut steps: Vec<(usize, Dir)> = (0..self.rules.critters)
@@ -639,14 +679,17 @@ impl<'a> Search<'a> {
         if options.seed != 0 {
             steps.sort_by_key(|&(c, d)| mix(options.seed ^ (c * 4 + d as usize) as u64));
         }
-        for o in batch {
+        for o in states {
             self.load(t, o, job);
             let moves = (o.moves & !CLOSED) as u32;
             for &(c, d) in &steps {
-                let outcome = t.room.step(c, d);
-                self.take(t, o, outcome, moves + 1, job);
-                if outcome != Outcome::Blocked {
-                    t.room.undo();
+                let mut tried = Some(t.room.step(c, d));
+                while let Some(outcome) = tried {
+                    self.take(t, o, outcome, moves + 1, job);
+                    if outcome != Outcome::Blocked {
+                        t.room.undo();
+                    }
+                    tried = t.room.turned(c, d);
                 }
             }
         }
@@ -654,16 +697,14 @@ impl<'a> Search<'a> {
 
     /// Makes `o` the state of the task's room.
     fn load(&self, t: &mut Task<'a>, o: &Open, job: &Job) {
-        if t.layout == Some(o.layout) {
+        if t.layout == Some(o.layout) && t.state.odd.is_empty() {
             self.codec.place_critters(o.critters, &mut t.state);
-            let n = self.rules.critters;
-            let placed = t.state.placed & ((1 << n) - 1);
-            t.room
-                .load_critters(&t.state.pos[..n], &t.state.stick[..n], placed);
+            t.room.load_critters(&t.state);
         } else {
             t.tag = job.layouts.get(o.layout, &mut t.bytes);
             self.codec.place_layout(&t.bytes, &mut t.state);
             self.codec.place_critters(o.critters, &mut t.state);
+            self.codec.place_odd(&t.bytes, &mut t.state);
             t.room.load(&t.state);
             t.layout = Some(o.layout);
             if let Some(near) = job.options.near {
@@ -691,7 +732,12 @@ impl<'a> Search<'a> {
             return;
         }
         let items = !((1u64 << self.rules.critters) - 1);
-        let same = t.room.changed() & items == 0 && t.room.state.stars == t.room.base().stars;
+        let plain = t.room.is_plain();
+        if !plain && !self.codec.holds(&t.room.state) {
+            return;
+        }
+        let same =
+            plain && t.room.changed() & items == 0 && t.room.state.stars == t.room.base().stars;
         let fits = |e: u32| e != NEVER && moves + e <= job.limit;
         let mut estimate = self
             .aim
@@ -734,12 +780,15 @@ impl<'a> Search<'a> {
         }
         let hash = hash_state(layout, critters);
         t.out[hash as usize % PARTITIONS].push(Child {
-            critters,
-            hash,
+            critters: [critters as u64, (critters >> 64) as u64],
             layout,
             parent,
+            slot: Partition::slot(hash),
             moves: moves as u16,
-            f: self.group(&t.room.state, moves, estimate, job.options),
+            // An exact search never gets that far, for another one it is all the same.
+            f: self
+                .group(&t.room.state, moves, estimate, job.options)
+                .min(u16::MAX as u32) as u16,
         });
     }
 
@@ -751,13 +800,13 @@ impl<'a> Search<'a> {
         layouts: &Layouts,
         start: &State,
         end: &Found,
-    ) -> Vec<Move> {
+    ) -> Option<Vec<Move>> {
         let mut keys = Vec::new();
         let mut id = end.parent;
         while id != ROOT {
             let p = &store[(id & (PARTITIONS as u32 - 1)) as usize];
             let r = p.at((id >> PARTITION_BITS) as usize);
-            keys.push(Partition::key(r));
+            keys.push(p.key(r));
             id = Partition::parent(r);
         }
         keys.pop();
@@ -769,12 +818,10 @@ impl<'a> Search<'a> {
             layouts.get(layout, &mut want);
             // Only states at rest have keys: after a fatal move an item may still be counted
             // in the room although it is outside.
-            let step = find_step(&mut room, |room, outcome| {
-                outcome == Outcome::Rest && self.codec.critters(&room.state) == critters && {
-                    self.codec.layout(&room.state, &mut bytes);
-                    bytes == want
-                }
-            });
+            let step = find_step(self.codec, &mut room, |room, outcome| {
+                let s = &room.state;
+                outcome == Outcome::Rest && self.codec.is_key(s, &want, critters, &mut bytes)
+            })?;
             room.commit();
             out.push(step);
         }
@@ -782,38 +829,49 @@ impl<'a> Search<'a> {
         if let Some((layout, _)) = end.state {
             layouts.get(layout, &mut want);
         }
-        let step = find_step(&mut room, |room, outcome| match end.state {
+        let step = find_step(self.codec, &mut room, |room, outcome| match end.state {
             None => outcome == Outcome::Solved && self.aim.accepts_end(&room.state),
             Some((_, critters)) => {
-                outcome == Outcome::Rest && self.codec.critters(&room.state) == critters && {
-                    self.codec.layout(&room.state, &mut bytes);
-                    bytes == want
-                }
+                let s = &room.state;
+                outcome == Outcome::Rest && self.codec.is_key(s, &want, critters, &mut bytes)
             }
-        });
+        })?;
         out.push(step);
-        out
+        Some(out)
     }
 }
 
-/// The step from here with a good result. The room is left in that state.
-pub(crate) fn find_step(room: &mut Room, mut good: impl FnMut(&Room, Outcome) -> bool) -> Move {
+/// Why a search ends without the solution it knows of. The keys do not tell equal movers apart,
+/// but where movers share cells it matters which one comes first in the room's list.
+pub(crate) const LOST_WAY: &str = "a solution, but only with equal objects swapped";
+
+/// The step from here with a good result. The room is left in that state. There may be none if
+/// movers shared cells on the way, see `LOST_WAY`.
+pub(crate) fn find_step(
+    codec: &Codec,
+    room: &mut Room,
+    mut good: impl FnMut(&Room, Outcome) -> bool,
+) -> Option<Move> {
     for c in 0..room.rules.critters {
         for d in Dir::ALL {
-            let outcome = room.step(c, d);
-            if outcome == Outcome::Blocked {
-                continue;
+            let mut tried = Some(room.step(c, d));
+            while let Some(outcome) = tried {
+                if outcome != Outcome::Blocked {
+                    if good(room, outcome) {
+                        return Some((c as u8, d));
+                    }
+                    room.undo();
+                }
+                tried = room.turned(c, d);
             }
-            if good(room, outcome) {
-                return (c as u8, d);
-            }
-            room.undo();
         }
     }
-    panic!(
+    assert!(
+        codec.overlaps() > 0,
         "{}: a step of the solution cannot be repeated",
         room.rules.level.name
-    )
+    );
+    None
 }
 
 fn for_each<T: Send>(parallel: bool, items: &mut [T], f: impl Fn(usize, &mut T) + Sync) {

@@ -3,11 +3,12 @@
 //!
 //! Objects that can never move (walls and static items) are merged into the grid as `WALL`.
 //! The others are the room's *movers*: critters first, in the game's numbering, then items.
-//! A set of movers is a u64; bit 63 stands for the wall.
+//! A set of movers is a u64; bits 62 and 63 stand for the wall.
 //!
 //! Two simplifications, both checked by replaying every solution in `reference`:
 //! - Turning is free, so the direction a critter looks in is not kept. (It can only delay a
-//!   critter that leaves by itself while something else falls.)
+//!   critter that leaves by itself while something else falls. The one exception is a snail that
+//!   falls out of the room: see `Room::turned`.)
 //! - `falling` marks left over from the last move are dropped. The player can always do that
 //!   by turning a fish, and they never help.
 
@@ -18,6 +19,10 @@ use std::sync::Arc;
 
 const WALL: u8 = 64;
 const WALL_BIT: u64 = 1 << 63;
+/// What continues a wall up and down from the room. It is in the way like a wall, but nothing
+/// rests on it.
+const EDGE: u8 = 63;
+const EDGE_BIT: u64 = 1 << 62;
 /// Grid value -> mask.
 const BIT: [u64; 65] = {
     let mut t = [0u64; 65];
@@ -111,15 +116,28 @@ pub struct Rules {
     goal_area: Vec<bool>,
     /// No beams, no danger, plain goal: a swimming fish meets nothing but stars.
     plain: bool,
+    /// Also with what the player can do and the game does not count, and so does not store: a
+    /// crab's step in vain where that matters. The game's playback of a solution leaves it out.
+    pub uncounted: bool,
+    /// Where a snail looks is part of a state, as the moves before left it, and nothing happens
+    /// between two moves: exactly what the game's playback does. Else every move of somebody else
+    /// is tried with both looks where that matters, so a search finds every solution that plays
+    /// back in fewer states, but now and then one that does not.
+    pub strict: bool,
+    /// Snails that look to the right at the start.
+    pub start_looks: u64,
     pub start: State,
     pub start_outcome: Outcome,
     /// Movers in the order the game draws its grid (object order): where two overlap, the
     /// later one owns the cell.
     order: Vec<usize>,
+    /// Number of the last fixed object in each cell of `walls`: a mover with a lower number that
+    /// got into it is not drawn there.
+    wall_object: Vec<u16>,
 }
 
 /// A room at rest.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct State {
     /// Anchor cell per mover.
     pub pos: Vec<i32>,
@@ -128,6 +146,12 @@ pub struct State {
     pub placed: u64,
     /// Stars not collected yet.
     pub stars: u64,
+    /// Cells with more than one mover, or with a mover that the game's grid has lost there, and
+    /// the grid's value in them, by cells. Nearly always empty: a load has to sink into a
+    /// critter first. The game then draws only what moves, so its grid remembers the past.
+    pub odd: Vec<(u16, u8)>,
+    /// Snails in the room that look to the right. Only with `Rules::strict`, else 0.
+    pub looks: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -156,15 +180,65 @@ pub struct Room<'a> {
     solved: bool,
     /// Set when `step` took the short way for a fish in open water.
     pub swam: bool,
-    /// Some movers overlap in the state drawn: the game lets a falling load end up in cells of
-    /// a critter. Every change of the grid then draws it whole, as the game does.
+    /// The state drawn has some `odd` cells.
     overlap: bool,
+    /// Some cells were odd since the base state, so something may even have gone through a wall.
+    shared: bool,
+    /// An item is outside in `base`, but still counts: a snail held it there and left after it
+    /// was looked at. It goes at the next event, and any turn of a fish or a snail is one, so
+    /// that is done at once where it can be.
+    waiting: bool,
     /// A mover was just drawn over a cell of another one.
     clash: bool,
+    /// For `survey`: zeros, and a list to use again.
+    covers: Vec<u8>,
+    spare: Vec<(u16, u8)>,
+    /// Crab and direction of a step in vain from `base`, once it was looked for.
+    vain: Option<Option<(usize, Dir)>>,
+    /// Snails that look to the right. But for `Rules::strict` the look is no part of a state,
+    /// since a snail turns on the spot for free. It counts in one place: a snail that falls out of the room on an item
+    /// crawls one more step by itself, the way it looks. See `turned`.
+    pub looks: u64,
+    /// The last step used the look of a snail that crawled by itself.
+    asked: bool,
+    /// Snails to turn before the next try of the last step, see `turned`.
+    turns: u64,
+    /// What else to do before the next tries of the last step, see `turned`.
+    refresh: Refresh,
+    /// What was done before the last try.
+    done: Refresh,
+    /// The critter to move looks the right way already, though it is partly outside.
+    may_turn: bool,
+}
+
+/// Where the grid has odd cells, a crab that tries in vain to step up makes the game draw it
+/// whole. That costs no move.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refresh {
+    No,
+    /// Draw the grid whole before the step.
+    Draw,
+    /// Then also let fall what it held, as a turn of a fish or a snail does.
+    Settle,
 }
 
 impl Rules {
+    /// The rules for solutions that the game can play back from the moves it stores.
     pub fn new(level: Arc<Level>) -> Result<Rules, String> {
+        Self::make(level, false, false)
+    }
+
+    /// The rules for everything a player can do, see `uncounted`.
+    pub fn with_uncounted(level: Arc<Level>) -> Result<Rules, String> {
+        Self::make(level, true, false)
+    }
+
+    /// The rules exactly as the game plays a solution back, see `strict`.
+    pub fn strict(level: Arc<Level>) -> Result<Rules, String> {
+        Self::make(level, false, true)
+    }
+
+    fn make(level: Arc<Level>, uncounted: bool, strict: bool) -> Result<Rules, String> {
         let movable = |o: &Object| !matches!(o.weight, Weight::None | Weight::Static);
         let mut order = level.critters.clone();
         let critters = order.len();
@@ -172,9 +246,9 @@ impl Rules {
             (0..level.objects.len())
                 .filter(|&i| movable(&level.objects[i]) && level.objects[i].kind != Kind::Critter),
         );
-        if order.len() > 63 {
+        if order.len() > 62 {
             return Err(format!(
-                "{}: {} movable objects, 63 is the limit",
+                "{}: {} movable objects, 62 is the limit",
                 level.name,
                 order.len()
             ));
@@ -227,11 +301,17 @@ impl Rules {
                 .map(|y| (cell(-margin, y), cell(-margin, y + 1))),
             goal_area: vec![false; total],
             plain: false,
+            uncounted,
+            strict,
+            start_looks: 0,
+            wall_object: vec![0; total],
             start: State {
                 pos: Vec::new(),
                 stick: Vec::new(),
                 placed: 0,
                 stars: 0,
+                odd: Vec::new(),
+                looks: 0,
             },
             start_outcome: Outcome::Rest,
             level: level.clone(),
@@ -292,11 +372,17 @@ impl Rules {
                 });
             }
         }
-        // Everything in the grid that is no mover is wall.
-        for y in -reference::MARGIN..h + reference::MARGIN {
-            for x in -reference::MARGIN..w + reference::MARGIN {
-                if begin.at(x, y).is_some_and(|o| !order.contains(&o)) {
-                    rules.walls[cell(x, y) as usize] = WALL;
+        // Everything else in the grid is wall.
+        for i in 0..level.objects.len() {
+            if level.objects[i].weight == Weight::Static && begin.body[i].placed {
+                let edge = |y: i32| level.objects[i].kind == Kind::Wall && !(0..h).contains(&y);
+                for (x, y) in begin.cells(i) {
+                    if within(x, y, reference::MARGIN) {
+                        let c = cell(x, y) as usize;
+                        let value = if edge(y) { EDGE } else { WALL };
+                        rules.walls[c] = rules.walls[c].max(value);
+                        rules.wall_object[c] = i as u16;
+                    }
                 }
             }
         }
@@ -370,6 +456,10 @@ impl Rules {
                 .push(if b.placed { cell(b.x, b.y) } else { 0 });
             rules.start.stick.push(b.stick);
             rules.start.placed |= if b.placed { bit } else { 0 };
+            let snail = o.critter == Some(Species::Snail);
+            if snail && b.placed && b.look == Dir::Right {
+                rules.start_looks |= bit;
+            }
         }
         // Species must match their weights, the masks above rely on it.
         let swimmers = rules
@@ -390,7 +480,35 @@ impl Rules {
         }
         rules.order = (0..rules.movers.len()).collect();
         rules.order.sort_by_key(|&m| rules.movers[m].object);
+        if total > u16::MAX as usize {
+            return Err(format!("{}: too large", level.name));
+        }
+        // The start as the game has it: movers may have sunk into each other already.
+        rules.start.odd = rules.odd_cells(&rules.start, &begin);
+        if strict {
+            rules.start.looks = rules.start_looks;
+        }
         Ok(rules)
+    }
+
+    /// The odd cells of a state with the grid that the literal rules have for it.
+    pub fn odd_cells(&self, s: &State, literal: &reference::Room) -> Vec<(u16, u8)> {
+        let mut room = Room::new(self);
+        room.state.clone_from(s);
+        for c in 0..room.grid.len() {
+            room.grid[c] = literal
+                .at(self.x(c as i32), self.y(c as i32))
+                .map_or(0, |o| {
+                    let m = self.movers.iter().position(|m| m.object == o);
+                    m.map_or(self.walls[c], |m| m as u8 + 1)
+                });
+        }
+        room.state.odd = (0..room.grid.len())
+            .filter(|&c| self.walls[c] != 0 && room.grid[c] == 0)
+            .map(|c| (c as u16, 0))
+            .collect();
+        room.survey();
+        room.state.odd
     }
 
     pub fn x(&self, cell: i32) -> i32 {
@@ -445,10 +563,27 @@ impl Rules {
                 .all(|&c| self.walls[(pos + c) as usize] == 0)
     }
 
+    /// Can movers come to share cells? Only a crab or a snail holds less than what lies on it weighs,
+    /// or pulls a load down with it. What shares a cell can get lost from the grid, and then others
+    /// go through it, even if it can never move again.
+    pub fn may_share(&self) -> bool {
+        self.crabs | self.snails != 0 || !self.start.odd.is_empty()
+    }
+
     pub fn partly_outside(&self, m: usize, pos: i32) -> bool {
         let (x, y) = (self.x(pos), self.y(pos));
         let (w, h) = (self.movers[m].w, self.movers[m].h);
         x < 0 || y < 0 || x + w > self.level.width || y + h > self.level.height
+    }
+
+    /// Is a step by (dx, dy) from `pos` one that a critter partly outside makes by itself?
+    pub fn leaves(&self, m: usize, pos: i32, dx: i32, dy: i32) -> bool {
+        let (x, y) = (self.x(pos), self.y(pos));
+        let (w, h) = (self.movers[m].w, self.movers[m].h);
+        dx < 0 && x < 0
+            || dx > 0 && x + w > self.level.width
+            || dy < 0 && y < 0
+            || dy > 0 && y + h > self.level.height
     }
 }
 
@@ -468,11 +603,23 @@ impl<'a> Room<'a> {
             solved: false,
             swam: false,
             overlap: false,
+            waiting: false,
             clash: false,
+            shared: false,
+            covers: Vec::new(),
+            spare: Vec::new(),
+            vain: None,
+            looks: 0,
+            asked: false,
+            turns: 0,
+            refresh: Refresh::No,
+            done: Refresh::No,
+            may_turn: false,
             rules,
         };
         room.draw_all(room.state.placed);
-        room.settle();
+        room.redraw_if_odd();
+        room.find_waiting();
         room
     }
 
@@ -483,29 +630,34 @@ impl<'a> Room<'a> {
         self.erase_all(changed & self.state.placed);
         self.state.clone_from(s);
         self.draw_all(changed & s.placed);
-        self.settle();
+        self.redraw_if_odd();
         self.base.clone_from(s);
+        self.vain = None;
+        self.find_waiting();
     }
 
-    /// Like `load`, for a state that differs only in the critters.
-    pub fn load_critters(&mut self, pos: &[i32], stick: &[Dir], placed: u64) {
+    /// Like `load`, for a state that differs only in the critters (odd cells are the same).
+    pub fn load_critters(&mut self, from: &State) {
         self.undo();
         let n = self.rules.critters;
         let all = (1u64 << n) - 1;
+        let (pos, stick, placed) = (&from.pos[..n], &from.stick[..n], from.placed & all);
         let mut changed = self.state.placed & all ^ placed;
         for m in 0..n {
             changed |= ((self.state.pos[m] != pos[m]) as u64) << m;
         }
         self.erase_all(changed & self.state.placed);
         let placed = self.state.placed & !all | placed;
+        self.vain = None;
         // The base is the same state now, so it changes in the same way.
         for s in [&mut self.state, &mut self.base] {
             s.pos[..n].copy_from_slice(pos);
             s.stick[..n].copy_from_slice(stick);
             s.placed = placed;
+            s.looks = from.looks;
         }
         self.draw_all(changed & placed);
-        self.settle();
+        self.redraw_if_odd();
     }
 
     fn difference(&self, s: &State) -> u64 {
@@ -521,7 +673,7 @@ impl<'a> Room<'a> {
     /// Back to the state before the last step.
     pub fn undo(&mut self) {
         let dirty = self.dirty;
-        if dirty != 0 {
+        if dirty != 0 || !self.base.odd.is_empty() {
             self.erase_all(dirty & self.state.placed);
             self.state.placed = self.base.placed;
             each!(m in dirty => {
@@ -529,16 +681,32 @@ impl<'a> Room<'a> {
                 self.state.stick[m] = self.base.stick[m];
             });
             self.draw_all(dirty & self.state.placed);
-            self.settle();
+            self.state.odd.clone_from(&self.base.odd);
+            self.redraw_if_odd();
             self.dirty = 0;
         }
         self.state.stars = self.base.stars;
+        self.state.looks = self.base.looks;
+        self.shared = false;
     }
 
     /// Keep the result of the last step as the new base.
     pub fn commit(&mut self) {
         self.dirty = 0;
+        self.shared = false;
         self.base.clone_from(&self.state);
+        self.vain = None;
+        self.find_waiting();
+    }
+
+    /// Is there an item outside the room that the next event takes out?
+    fn find_waiting(&mut self) {
+        self.waiting = false;
+        if self.rules.snails != 0 {
+            each!(m in self.state.placed => {
+                self.waiting |= self.is_outside(m) && self.is_out(m);
+            });
+        }
     }
 
     /// Which mover (number + 1) or wall is in each cell; for checks.
@@ -551,13 +719,187 @@ impl<'a> Room<'a> {
         self.dirty
     }
 
+    /// Nothing overlaps now, or did before the last step or on the way.
+    #[inline]
+    pub fn is_plain(&self) -> bool {
+        !self.overlap && !self.shared && self.base.odd.is_empty()
+    }
+
     pub fn base(&self) -> &State {
         &self.base
     }
 
     /// A counted move of a critter. The state is then the result, until `undo` or `commit`.
+    /// Where a snail that is not the one to move could have been turned before and that may lead
+    /// elsewhere, `turned` gives the other results.
     pub fn step(&mut self, critter: usize, dir: Dir) -> Outcome {
-        debug_assert!(self.dirty == 0);
+        // A move without effect may have changed the odd cells.
+        if !self.base.odd.is_empty() {
+            self.undo();
+        }
+        let looks = self.looks;
+        self.asked = false;
+        self.turns = 0;
+        self.refresh = Refresh::No;
+        self.done = Refresh::No;
+        if self.rules.strict {
+            self.looks = self.base.looks;
+            let outcome = self.step_once(critter, dir);
+            if outcome != Outcome::Blocked {
+                self.state.looks = self.looks & self.state.placed;
+            }
+            return outcome;
+        }
+        let outcome = self.step_once(critter, dir);
+        // Every step begins with the same looks, or a search could not repeat it.
+        self.looks = looks;
+        if self.asked {
+            self.turns = self.rules.snails & !(1 << critter) & self.base.placed;
+        }
+        if self.rules.uncounted && !self.base.odd.is_empty() {
+            self.refresh = Refresh::Draw;
+        }
+        outcome
+    }
+
+    /// A step of a solution played from the start: afterwards the snails look where the game's
+    /// playback has them look, and `looks` is kept for the next step.
+    pub fn play(&mut self, critter: usize, dir: Dir) -> Outcome {
+        let outcome = self.step(critter, dir);
+        if outcome != Outcome::Blocked && self.rules.snails >> critter & 1 != 0 {
+            self.looks &= !(1 << critter);
+            self.looks |= ((dir == Dir::Right) as u64) << critter;
+        }
+        outcome
+    }
+
+    /// The last step once more, after `undo`, with something free done before it: some other
+    /// snails turned on the spot, or a crab that tried to step up in vain. To be called until
+    /// there is `None`; hardly any step has such a second result.
+    #[inline]
+    pub fn turned(&mut self, critter: usize, dir: Dir) -> Option<Outcome> {
+        if self.turns != 0 || self.refresh != Refresh::No {
+            self.step_again(critter, dir)
+        } else {
+            None
+        }
+    }
+
+    /// Calls `f` with every result of a move from here, in the room as it is then, and takes the
+    /// move back. For checks; the searches do the same in their own loops.
+    pub fn results(&mut self, critter: usize, dir: Dir, mut f: impl FnMut(&Room, Outcome)) {
+        let mut tried = Some(self.step(critter, dir));
+        while let Some(outcome) = tried {
+            f(self, outcome);
+            self.undo();
+            tried = self.turned(critter, dir);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn step_again(&mut self, critter: usize, dir: Dir) -> Option<Outcome> {
+        loop {
+            self.undo();
+            let turned = self.turns;
+            if turned == 0 {
+                // Every way of turning was tried after this refresh, so go on to the next.
+                self.done = self.refresh;
+                self.refresh = match self.refresh {
+                    Refresh::No => return None,
+                    Refresh::Draw => Refresh::Settle,
+                    Refresh::Settle => Refresh::No,
+                };
+                self.asked = false;
+            }
+            // The snail to move looks its way, but what settles before that may set it going too.
+            let mut others = self.rules.snails & self.base.placed;
+            if self.done != Refresh::Settle {
+                others &= !(1 << critter);
+            }
+            let looks = self.looks;
+            self.looks ^= turned;
+            let outcome = match self.done {
+                Refresh::No => Some(self.step_once(critter, dir)),
+                done => self.step_refreshed(critter, dir, done == Refresh::Settle),
+            };
+            self.looks = looks;
+            self.turns = match turned {
+                0 if self.asked => others,
+                0 => 0,
+                _ => (turned - 1) & others,
+            };
+            if outcome.is_some() {
+                return outcome;
+            }
+        }
+    }
+
+    /// A step after a crab's step in vain, `None` if there is no such, or if to `settle` changes
+    /// nothing.
+    fn step_refreshed(&mut self, critter: usize, dir: Dir, settle: bool) -> Option<Outcome> {
+        let vain = match self.vain {
+            Some(known) => known,
+            None => {
+                let found = self.step_in_vain();
+                self.undo();
+                self.vain = Some(found);
+                found
+            }
+        };
+        let Some((crab, side)) = vain else {
+            self.refresh = Refresh::No;
+            return None;
+        };
+        // A fish can be turned before the crab's step, when nothing turns it back yet.
+        let kept = self.exit(critter) == Some(dir.opposite());
+        self.step_once(crab, side);
+        if settle {
+            let turning = self.rules.fish | self.rules.snails;
+            self.falling = 0;
+            self.disturbed = 0;
+            self.action = Action::Move;
+            self.actor = critter;
+            self.dying = false;
+            self.solved = false;
+            if turning & self.base.placed != 0 {
+                self.run();
+            }
+            let same = self.dirty == 0 && self.state.stars == self.base.stars;
+            // That it solves the room is left out: it would be a solution that ends without a
+            // move.
+            if same || self.dying || self.solved {
+                self.undo();
+                return None;
+            }
+        }
+        let waiting = self.waiting;
+        // The room need not be at rest now, so no move is without consequences.
+        self.waiting = true;
+        self.may_turn = !settle && !kept;
+        let outcome = self.step_once(critter, dir);
+        self.may_turn = false;
+        self.waiting = waiting;
+        Some(outcome)
+    }
+
+    /// A crab that would step up in vain from here and so make the game draw the grid anew, if
+    /// that changes anything.
+    fn step_in_vain(&mut self) -> Option<(usize, Dir)> {
+        each!(c in self.rules.crabs & self.base.placed => {
+            for d in [Dir::Left, Dir::Right] {
+                self.step_once(c, d);
+                let moved = self.dirty != 0 || self.dying;
+                if !moved && self.state.odd != self.base.odd {
+                    return Some((c, d));
+                }
+                self.undo();
+            }
+        });
+        None
+    }
+
+    fn step_once(&mut self, critter: usize, dir: Dir) -> Outcome {
         let bit = 1u64 << critter;
         self.swam = false;
         if self.state.placed & bit == 0 {
@@ -587,6 +929,18 @@ impl<'a> Room<'a> {
                 }
                 return Outcome::Rest;
             }
+            // Partly outside and not able to leave, it turns back by itself again and again.
+            let sideways = matches!(dir, Dir::Left | Dir::Right);
+            if sideways && !self.may_turn && self.exit(critter) == Some(dir.opposite()) {
+                return Outcome::Blocked;
+            }
+        }
+        if r.snails & bit != 0 {
+            match dir {
+                Dir::Left => self.looks &= !bit,
+                Dir::Right => self.looks |= bit,
+                _ => return Outcome::Blocked,
+            }
         }
         if !self.attempt(critter, dir) {
             return if self.dying {
@@ -608,10 +962,14 @@ impl<'a> Room<'a> {
     /// Nothing can happen when fish `m` swims to the free place `to` except taking a star.
     fn is_quiet(&self, m: usize, to: i32) -> bool {
         let r = self.rules;
+        // From a place partly outside it may set another one free that is leaving.
         r.plain
+            && !self.overlap
+            && !self.waiting
             && !r.partly_outside(m, to)
-            && self.front(m, Dir::Up) & !r.fish & !WALL_BIT == 0
-            && (r.floating == 0 || self.front(m, Dir::Down) & !r.fish & !WALL_BIT == 0)
+            && !r.partly_outside(m, self.state.pos[m])
+            && self.front(m, Dir::Up) & !r.fish & !(WALL_BIT | EDGE_BIT) == 0
+            && (r.floating == 0 || self.front(m, Dir::Down) & !r.fish & !(WALL_BIT | EDGE_BIT) == 0)
     }
 
     // ---- grid ---------------------------------------------------------------------------
@@ -661,22 +1019,101 @@ impl<'a> Room<'a> {
         each!(m in set => { self.draw(m); });
     }
 
-    /// After a change of the grid: if movers overlap now or did before, the cells they share
-    /// may have the wrong owner or none, so the grid is drawn whole, in the game's order.
-    fn settle(&mut self) {
-        if !(self.clash || self.overlap) {
-            return;
+    /// Draw the grid whole, in the game's order.
+    #[cold]
+    #[inline(never)]
+    fn redraw(&mut self) {
+        let r = self.rules;
+        self.grid.copy_from_slice(&r.walls);
+        for &m in &r.order {
+            if self.state.placed >> m & 1 == 0 {
+                continue;
+            }
+            let (pos, mover) = (self.state.pos[m], &r.movers[m]);
+            for &c in &mover.cells {
+                let c = (pos + c) as usize;
+                let hidden = r.walls[c] != 0 && r.wall_object[c] as usize > mover.object;
+                if r.exists[c] && !hidden {
+                    self.grid[c] = m as u8 + 1;
+                }
+            }
         }
-        self.grid.copy_from_slice(&self.rules.walls);
-        self.clash = false;
+    }
+
+    /// After movers were put where the state has them: with `odd` cells the order in which that
+    /// was done must not matter.
+    #[inline]
+    fn redraw_if_odd(&mut self) {
+        if self.clash || self.overlap || !self.state.odd.is_empty() {
+            self.redraw();
+            for &(c, v) in &self.state.odd {
+                self.grid[c as usize] = v;
+            }
+            self.clash = false;
+            self.overlap = !self.state.odd.is_empty();
+        }
+    }
+
+    /// Movers `set` were just drawn over others: the last one in the game's order wins.
+    #[cold]
+    #[inline(never)]
+    fn draw_again(&mut self, set: u64) {
         for k in 0..self.rules.order.len() {
             let m = self.rules.order[k];
-            if self.state.placed >> m & 1 != 0 {
+            if set >> m & 1 != 0 {
                 self.draw(m);
             }
         }
-        self.overlap = self.clash;
         self.clash = false;
+    }
+
+    /// Find the odd cells of the grid as it is. They are cells of movers, or were odd before.
+    #[cold]
+    #[inline(never)]
+    fn survey(&mut self) {
+        let r = self.rules;
+        self.covers.resize(self.grid.len(), 0);
+        let placed = self.state.placed;
+        each!(m in placed => {
+            for &c in &r.movers[m].cells {
+                let c = (self.state.pos[m] + c) as usize;
+                self.covers[c] += r.exists[c] as u8;
+            }
+        });
+        let mut odd = std::mem::take(&mut self.spare);
+        odd.clear();
+        let (covers, grid) = (&mut self.covers, &self.grid);
+        // Each cell once: its count is taken away.
+        each!(m in placed => {
+            for &c in &r.movers[m].cells {
+                let c = (self.state.pos[m] + c) as usize;
+                let n = std::mem::take(&mut covers[c]);
+                let wall = r.walls[c] != 0;
+                if n > 1 || n == 1 && (wall || grid[c] == 0) {
+                    odd.push((c as u16, grid[c]));
+                }
+            }
+        });
+        // Holes in a wall that nothing covers any more.
+        let hole = |&&(c, _): &&(u16, u8)| r.walls[c as usize] != 0 && grid[c as usize] == 0;
+        for &(c, _) in self.state.odd.iter().filter(hole) {
+            if odd.iter().all(|o| o.0 != c) {
+                odd.push((c, 0));
+            }
+        }
+        odd.sort_unstable();
+        self.overlap = !odd.is_empty();
+        self.shared |= self.overlap;
+        self.spare = std::mem::replace(&mut self.state.odd, odd);
+    }
+
+    #[inline]
+    fn refreshed(&mut self) {
+        if self.clash || self.overlap {
+            self.redraw();
+            self.clash = false;
+            self.survey();
+        }
     }
 
     fn shift(&mut self, set: u64, step: i32) {
@@ -684,12 +1121,24 @@ impl<'a> Room<'a> {
         self.erase_all(set);
         each!(m in set => { self.state.pos[m] += step; });
         self.draw_all(set);
-        self.settle();
+        if self.clash || self.overlap {
+            self.draw_again(set);
+            self.survey();
+        }
     }
 
     /// Everything that touches mover `m` in direction `d`.
     #[inline]
     fn front(&self, m: usize, d: Dir) -> u64 {
+        match self.overlap {
+            false => self.front_apart(m, d),
+            true => self.front_shared(m, d),
+        }
+    }
+
+    /// The same where no movers overlap.
+    #[inline]
+    fn front_apart(&self, m: usize, d: Dir) -> u64 {
         let r = self.rules;
         let pos = self.state.pos[m];
         let cells = r.movers[m].front[d as usize].iter();
@@ -698,13 +1147,50 @@ impl<'a> Room<'a> {
         })
     }
 
+    /// The same where movers overlap: what has sunk into the shape counts too, as in the game.
+    #[cold]
+    #[inline(never)]
+    fn front_shared(&self, m: usize, d: Dir) -> u64 {
+        let next = self.state.pos[m] + self.rules.dir_step[d as usize];
+        let cells = self.rules.movers[m].cells.iter();
+        let all = cells.fold(0, |set, &c| {
+            set | BIT[self.grid[(next + c) as usize] as usize]
+        });
+        all & !(1 << m)
+    }
+
+    /// What each loose mover rests on where movers overlap. The game looks from below: mover
+    /// `m` rests on `i` if it owns a cell next to any cell of `i`, no matter who owns that.
+    #[cold]
+    #[inline(never)]
+    fn under_shared(&self, d: Dir, loose: u64, under: &mut [u64; 64]) {
+        let r = self.rules;
+        let step = r.dir_step[d as usize];
+        // A wall looks from all its cells, also where something has sunk into it.
+        each!(m in loose => {
+            let pos = self.state.pos[m];
+            under[m] = 0;
+            for &c in &r.movers[m].cells {
+                if self.grid[(pos + c) as usize] as usize == m + 1 {
+                    under[m] |= BIT[r.walls[(pos + c + step) as usize] as usize] & WALL_BIT;
+                }
+            }
+        });
+        each!(i in self.state.placed => {
+            let on = self.front_shared(i, d.opposite());
+            each!(m in on & loose => { under[m] |= 1 << i; });
+        });
+    }
+
     /// What a snail sticks to, as a mask; another critter does not count.
     fn base_of(&self, snail: usize) -> u64 {
         let r = self.rules;
         let c = self.state.pos[snail] + r.dir_step[self.state.stick[snail] as usize];
-        let b = BIT[self.grid[c as usize] as usize];
         let critters = (1u64 << r.critters) - 1;
-        b & !critters
+        match BIT[self.grid[c as usize] as usize] & !critters {
+            EDGE_BIT => WALL_BIT,
+            b => b,
+        }
     }
 
     /// Snails on mover `m` and what `m` sticks to if it is a snail.
@@ -788,7 +1274,8 @@ impl<'a> Room<'a> {
         match r.movers[m].species.unwrap() {
             s if s.is_fish() => self.swim(m, d),
             s if s.is_crab() => matches!(d, Dir::Left | Dir::Right) && self.crab(m, d),
-            _ => matches!(d, Dir::Left | Dir::Right) && self.crawl(m, d),
+            // A snail crawls the way it looks, wherever it is told to go.
+            _ => self.crawl(m),
         }
     }
 
@@ -836,7 +1323,9 @@ impl<'a> Room<'a> {
             return false;
         }
         let before = self.dirty;
-        let from = self.state.pos.clone();
+        let mut from = [0; 64];
+        let n = self.state.pos.len();
+        from[..n].copy_from_slice(&self.state.pos);
         self.execute(moved, Dir::Up, Action::StepUp(d), m);
         if moved != 1 << m {
             let lifted = self.gravity(Dir::Up);
@@ -853,19 +1342,24 @@ impl<'a> Room<'a> {
         self.erase_all(touched);
         each!(i in touched => { self.state.pos[i] = from[i]; });
         self.draw_all(touched);
-        self.settle();
+        // The game draws the whole grid now.
+        self.refreshed();
         self.dirty = before;
         self.disturbed = 0;
         self.action = Action::Idle;
         false
     }
 
-    fn crawl(&mut self, m: usize, look: Dir) -> bool {
+    fn crawl(&mut self, m: usize) -> bool {
         let r = self.rules;
         if self.base_of(m) == 0 {
             return false;
         }
         let (pos, stick) = (self.state.pos[m], self.state.stick[m]);
+        let look = match self.looks >> m & 1 {
+            0 => Dir::Left,
+            _ => Dir::Right,
+        };
         let f = snail_forward(look, stick);
         let a = pos + r.dir_step[f as usize];
         let b = a + r.dir_step[stick as usize];
@@ -894,7 +1388,8 @@ impl<'a> Room<'a> {
             self.action = Action::OuterCorner(a);
         }
         self.draw(m);
-        self.settle();
+        // Unlike other moves, this one makes the game draw the whole grid.
+        self.refreshed();
         true
     }
 
@@ -948,7 +1443,11 @@ impl<'a> Room<'a> {
         // What each loose mover rests on.
         let loose = placed & !r.fish;
         let mut under = [0u64; 64];
-        each!(m in loose => { under[m] = self.front(m, d); });
+        if self.overlap {
+            self.under_shared(d, loose, &mut under);
+        } else {
+            each!(m in loose => { under[m] = self.front_apart(m, d); });
+        }
         each!(s in r.snails & placed => {
             let base = self.base_of(s);
             under[s] |= base;
@@ -956,8 +1455,9 @@ impl<'a> Room<'a> {
         });
 
         // Movers held with at least the given strength.
-        let held = |strength: usize, with_fish: bool| -> u64 {
-            let mut set = WALL_BIT;
+        // `from`: some that are known to be, like all that are held with more strength.
+        let held = |strength: usize, with_fish: bool, from: u64| -> u64 {
+            let mut set = WALL_BIT | from;
             for h in &hold[strength.min(5)..] {
                 set |= h;
             }
@@ -980,24 +1480,31 @@ impl<'a> Room<'a> {
             }
         };
         let mut moved = 0;
-        for (force, &set) in fall.iter().enumerate().skip(1) {
+        let (mut firmly, mut barely) = (0, 0);
+        for (force, &set) in fall.iter().enumerate().skip(1).rev() {
             if set & !self.falling != 0 {
-                moved |= set & !self.falling & !held(force, true);
+                firmly = held(force, true, firmly);
+                moved |= set & !self.falling & !firmly;
             }
             if set & self.falling != 0 {
-                moved |= set & self.falling & !held(force, false);
+                barely = held(force, false, barely);
+                moved |= set & self.falling & !barely;
             }
         }
         if moved == 0 {
             return 0;
         }
 
-        let firm = held(5, true);
+        let firm = held(5, true, 0);
         let mut todo = moved;
         while todo != 0 {
             let m = todo.trailing_zeros() as usize;
             todo &= todo - 1;
-            let new = under[m] & loose & !moved & !firm;
+            let hit = match self.overlap {
+                false => under[m],
+                true => self.front(m, d) | self.glued(m),
+            };
+            let new = hit & loose & !moved & !firm;
             moved |= new;
             todo |= new;
         }
@@ -1015,6 +1522,7 @@ impl<'a> Room<'a> {
     pub(crate) fn unsupported(&mut self, s: &State) -> u64 {
         let mut items = s.clone();
         items.placed &= !((1u64 << self.rules.critters) - 1);
+        items.odd.clear();
         self.load(&items);
         self.falling = 0;
         let down = self.gravity(Dir::Down);
@@ -1080,18 +1588,24 @@ impl<'a> Room<'a> {
 
     fn run(&mut self) {
         let r = self.rules;
-        for _ in 0..100_000 {
+        for _ in 0..reference::ENDLESS {
             if self.action == Action::Idle {
                 self.auto_exit();
                 if self.action == Action::Idle {
-                    return;
+                    self.find_waiting();
+                    let turning = self.state.placed & (r.fish | r.snails);
+                    if !self.waiting || turning == 0 || r.strict {
+                        return;
+                    }
+                    // A free turn takes it out.
+                    self.action = Action::Move;
                 }
             }
             if self.dying || !self.event() {
                 return;
             }
         }
-        panic!("{}: the room does not come to rest", r.level.name);
+        self.dying |= !self.solved;
     }
 
     fn event(&mut self) -> bool {
@@ -1104,25 +1618,21 @@ impl<'a> Room<'a> {
             self.dying = true;
             return false;
         }
-        each!(m in self.state.placed => {
-            if self.is_out(m) {
-                self.erase(m);
-                self.state.placed &= !(1 << m);
-                self.dirty |= 1 << m;
-            }
-        });
-        self.settle();
+        let mut outside = 0u64;
+        each!(m in self.state.placed => { outside |= (self.is_outside(m) as u64) << m; });
+        if outside != 0 {
+            self.take_out(outside);
+        }
         self.solved |= self.goal_reached();
 
         if let Action::StepUp(d) = self.action
             && self.state.placed >> self.actor & 1 != 0
         {
             let moved = self.push(self.actor, d, true);
-            assert!(
-                moved != 0,
-                "{}: a crab got stuck in the middle of a step",
-                r.level.name
-            );
+            if moved == 0 {
+                self.dying |= !self.solved;
+                return false;
+            }
             self.execute(moved, d, Action::Move, self.actor);
         } else {
             if self.action != Action::Fall {
@@ -1208,14 +1718,18 @@ impl<'a> Room<'a> {
         if r.any_deadly {
             each!(m in mortal & self.state.placed => {
                 let pos = self.state.pos[m];
-                if r.movers[m].cells.iter().any(|&c| r.deadly[(pos + c) as usize]) {
+                let own = |c: usize| self.grid[c] as usize == m + 1;
+                let mut cells = r.movers[m].cells.iter().map(|&c| (pos + c) as usize);
+                if cells.any(|c| r.deadly[c] && own(c)) {
                     return true;
                 }
             });
         }
         each!(m in r.dangerous & self.state.placed => {
             let pos = self.state.pos[m];
-            let near = r.movers[m].around.iter();
+            // What has sunk into it is in its cells, not around them.
+            let own: &[i32] = if self.overlap { &r.movers[m].cells } else { &[] };
+            let near = r.movers[m].around.iter().chain(own);
             if near.fold(0, |s, &c| s | BIT[self.grid[(pos + c) as usize] as usize]) & mortal != 0 {
                 return true;
             }
@@ -1235,15 +1749,39 @@ impl<'a> Room<'a> {
         false
     }
 
+    /// Removes those of `outside` that no snail holds. The game looks at one after another in its
+    /// own order: an item stays if the snail on it goes only after it was looked at.
+    #[cold]
+    #[inline(never)]
+    fn take_out(&mut self, outside: u64) {
+        for k in 0..self.rules.order.len() {
+            let m = self.rules.order[k];
+            if outside >> m & 1 != 0 && self.is_out(m) {
+                self.erase(m);
+                self.state.placed &= !(1 << m);
+                self.dirty |= 1 << m;
+                if self.overlap {
+                    self.survey();
+                }
+            }
+        }
+    }
+
+    #[inline]
+    fn is_outside(&self, m: usize) -> bool {
+        let r = self.rules;
+        let (x, y) = (r.x(self.state.pos[m]), r.y(self.state.pos[m]));
+        let mover = &r.movers[m];
+        x + mover.w < 1 || x >= r.level.width || y + mover.h < 1 || y >= r.level.height
+    }
+
+    /// Outside with all that sticks to it.
     fn is_out(&self, m: usize) -> bool {
         let r = self.rules;
         let pos = self.state.pos[m];
         let (mut x0, mut y0) = (r.x(pos), r.y(pos));
         let (mut x1, mut y1) = (x0 + r.movers[m].w, y0 + r.movers[m].h);
         let (w, h) = (r.level.width, r.level.height);
-        if x1 >= 1 && x0 < w && y1 >= 1 && y0 < h {
-            return false;
-        }
         each!(s in r.snails & self.state.placed => {
             if self.base_of(s) >> m & 1 != 0 {
                 let p = self.state.pos[s];
@@ -1263,6 +1801,10 @@ impl<'a> Room<'a> {
             Goal::GetOut => self.state.placed & r.goals == 0,
             Goal::Move => false,
             Goal::GetOnPlace => {
+                // What has left the room is not there; its last place is no longer known.
+                if r.goals & !self.state.placed != 0 {
+                    return false;
+                }
                 each!(m in r.goals => {
                     let pos = self.state.pos[m];
                     if !r.movers[m].cells.iter().all(|&c| r.goal_area[(pos + c) as usize]) {
@@ -1274,28 +1816,39 @@ impl<'a> Room<'a> {
         }
     }
 
+    /// The way in which critter `m`, if it is partly outside, tries to leave by itself.
+    fn exit(&self, m: usize) -> Option<Dir> {
+        let r = self.rules;
+        let pos = self.state.pos[m];
+        if !r.partly_outside(m, pos) {
+            return None;
+        }
+        let (x, y) = (r.x(pos), r.y(pos));
+        let (w, h) = (r.movers[m].w, r.movers[m].h);
+        let (right, bottom) = (r.level.width, r.level.height);
+        if x < 0 && self.fits(m, pos - x - w) {
+            Some(Dir::Left)
+        } else if x + w > right && self.fits(m, pos - x + right) {
+            Some(Dir::Right)
+        } else if y < 0 && self.fits(m, pos - (y + h) * r.stride) {
+            Some(Dir::Up)
+        } else if y + h > bottom && self.fits(m, pos + (bottom - y) * r.stride) {
+            Some(Dir::Down)
+        } else {
+            None
+        }
+    }
+
     fn auto_exit(&mut self) {
         let r = self.rules;
         let critters = (1u64 << r.critters) - 1;
         each!(m in critters & self.state.placed => {
-            let pos = self.state.pos[m];
-            if !r.partly_outside(m, pos) {
-                continue;
-            }
-            let (x, y) = (r.x(pos), r.y(pos));
-            let (w, h) = (r.movers[m].w, r.movers[m].h);
-            let (right, bottom) = (r.level.width, r.level.height);
-            let dir = if x < 0 && self.fits(m, pos - x - w) {
-                Dir::Left
-            } else if x + w > right && self.fits(m, pos - x + right) {
-                Dir::Right
-            } else if y < 0 && self.fits(m, pos - (y + h) * r.stride) {
-                Dir::Up
-            } else if y + h > bottom && self.fits(m, pos + (bottom - y) * r.stride) {
-                Dir::Down
-            } else {
+            let Some(dir) = self.exit(m) else {
                 continue;
             };
+            if r.snails >> m & 1 != 0 && self.base_of(m) != 0 {
+                self.asked = true;
+            }
             self.attempt(m, dir);
         });
     }

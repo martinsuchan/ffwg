@@ -2,6 +2,6 @@ room: 2 Meet Agent Flounder (Tutorial1)
 moves: 68
 stars: 0 of 0
 at least: 68 (proven: no shorter solution with all stars)
-search: 12346 expanded, 12346 stored, 0.0 s, 3229091 bytes, growth 1.0848
+search: 12346 expanded, 12346 stored, 0.0 s, 3231139 bytes, growth 1.0848
 
-0RRRD 1U 0D 1RRRR 0DD 1U 0RRRRRRR 1LLLL 0LLL 1L 0LRRRR 1UURRRRRRRRDDDRRRRR 0RR 1UURRRR 0UUUUURRRR
+0RRRDDDD 1URRRRU 0RRRRRRR 1LLLLLUU 0LLLL 1RRRRRRRRDDDRRRRRUURRRR 0RRRRRRUUUUURRRR

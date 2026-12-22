@@ -2,7 +2,6 @@ room: 42 Meet the Snail (SnailTutorial1)
 moves: 75
 stars: 0 of 0
 at least: 75 (proven: no shorter solution with all stars)
-search: 10376 expanded, 10376 stored, 0.0 s, 3222371 bytes, growth 1.1307
+search: 10376 expanded, 10376 stored, 0.0 s, 3231712 bytes, growth 1.1307
 
-0D 1RRR 0D 1RRR 0RUUURDDD 1LLL 0L 1L 0R 1L 0R 1L 0RRRR 1LL 0RR 1L 0R 1L 0RRR 1L 0U 1RRRRRR
-0LDRRUUU 1RRR 0U 1R 0RRRRR 1R 0R 1R 0R 1R 0R 1RRRRR
+1RRRRRR 0DDRUUURDDDL 1LLLLLLLLL 0RRRRRRRRR 1L 0RRRU 1LRRRRRR 0LDRRUUUU 1RRRR 0RRRRRRRR 1RRRRRRRR

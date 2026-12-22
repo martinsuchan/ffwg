@@ -27,14 +27,22 @@ const USAGE: &str = "usage: ff2solve <command> <rooms> [options]
   improve  shorten the best known solution
            --whole STATES  for a search over the whole room near the known path
            --time SECONDS per room (60)  --rounds N  stop after so many without a gain  --from FILE
+           --idle SECONDS  go on until so long without a gain; no limit then but --time, if given
            Windows searched are kept in ff2/windows, so that the next run skips them.
            --no-windows  neither read nor write them  --forget-windows  begin that file anew
   verify   replay the stored solutions
            --forget-bounds  set every bound back to 0, after a mistake in the rules was fixed
+  smooth   put the moves of the stored solutions in an order that is easier to follow: fewer
+           changes of critter and of direction, the same length (all rooms)
+           --no-record  only say what it would do
   moves    write the solutions as keys to press in the game, to solutions/moves (all rooms)
   info     what is in the rooms and what is known of them
   play     draw one room after some moves: play <room> [\"0LLU 1R\"], or --at N for the state
            after N moves of the stored solution
+  Only solutions that the game can play back from the moves it counts are found and stored.
+           --uncounted  also those that need more: a crab's step in vain, a snail turned by
+                        hand. The game takes them, its playback and the hall of fame do not.
+                        They are kept in solutions/uncounted
   common:  --memory auto|max|off|GB  --threads N  --quiet
            --solutions FOLDER  --no-record";
 
@@ -134,6 +142,7 @@ fn run(args: &[String]) -> Result<(), String> {
             "--forget",
             "--no-windows",
             "--forget-windows",
+            "--uncounted",
         ],
     )?;
     if let Some(n) = a.number("--threads")? {
@@ -147,6 +156,7 @@ fn run(args: &[String]) -> Result<(), String> {
         "improve" => improve(&a),
         "verify" => verify(&a),
         "moves" => moves(&a),
+        "smooth" => smooth(&a),
         "info" => info(&a),
         "play" => play(&a),
         _ => Err(format!("unknown command {command}")),
@@ -160,126 +170,175 @@ fn solve(a: &Args) -> Result<(), String> {
             continue;
         }
         let level = Arc::new(level);
-        let rules = Rules::new(level.clone())?;
-        if rules.start_outcome != Outcome::Rest {
-            return Err(format!("{}: starts {:?}", level.name, rules.start_outcome));
+        let playable = solve_by(a, &guard, &level, &rules(a, &level)?)?;
+        if !playable {
+            // The usual rules try both looks of a snail where that matters, while the game plays
+            // a solution back with one of them. The strict ones know which, in more states.
+            println!("    does not play back, once more by the strict rules");
+            solve_by(a, &guard, &level, &Rules::strict(level.clone())?)?;
         }
-        let codec = Codec::new(&rules)?;
-        let all_stars = !a.has("--any");
-        let estimate = Estimate::new(&rules, &codec, all_stars);
-        let aim = Finish {
-            estimate: &estimate,
-            all_stars,
-        };
-        let report = |p: &Progress| {
-            eprint!(
-                "\r  f {} expanded {} states {} layouts {} {:.1} GB {:.0} s   ",
-                p.f,
-                group(p.expanded),
-                group(p.states),
-                group(p.layouts),
-                p.bytes as f64 / (1u64 << 30) as f64,
-                p.seconds
-            );
-        };
-        // Only solutions shorter than the known one are of interest. If there are none, that one
-        // is proven.
-        let known = store::read(&folder(a), &level)?;
-        let below = (known.complete(&level) && all_stars).then(|| known.moves.len() as u32 - 1);
-        let max_moves = a.number("--max-moves")?.or(below).or(level.max_moves);
-        let time = a.number("--time")?.map(Duration::from_secs);
-        let options = Options {
-            guard: guard.as_ref(),
-            max_moves: max_moves.unwrap_or(MOST_MOVES).min(MOST_MOVES),
-            max_states: a.number("--max-states")?.unwrap_or(usize::MAX),
-            time,
-            weight: a.number("--weight")?.unwrap_or(4),
-            progress: (!a.has("--quiet")).then_some(&report),
-            ..Options::default()
-        };
-        let layers = a.has("--layers");
-        let r = if layers {
-            let max_moves = max_moves.ok_or(format!(
-                "{}: no solution known, --layers needs --max-moves",
-                level.name
-            ))?;
-            let gb = a.number::<f64>("--table")?;
-            let options = LayerOptions {
-                guard: guard.as_ref(),
-                max_moves: max_moves.min(MOST_MOVES),
-                max_states: options.max_states as u64,
-                time,
-                // Nothing shorter than the known solution is expected.
-                tracked: below.is_none_or(|b| max_moves > b),
-                table: gb.map(|n| (n * GB as f64) as u64),
-                forget: a.has("--forget"),
-                progress: options.progress,
-                ..LayerOptions::default()
-            };
-            LayerSearch::new(&rules, &codec, options)?
-                .run(&rules.start, &aim)
-                .report
-        } else {
-            Search::new(&rules, &codec, &aim).run(&rules.start, &options)
-        };
-        let p = r.progress;
-        // The bound holds for solutions with all stars, also when others were looked for.
-        let exact = options.weight == 4 || r.end == End::Exhausted;
-        let bound = if exact { r.bound } else { 0 };
-        // Before its end a search by layers knows no more than how many moves it has tried.
-        let stopped = layers && matches!(r.end, End::Stopped(_));
-        if !a.has("--no-record") && !stopped {
-            let moves: &[Move] = match &r.end {
-                End::Found(m) => m,
-                _ => &[],
-            };
-            let effort = (bound > 0).then_some(store::Effort {
-                expanded: p.expanded,
-                stored: p.states,
-                seconds: p.seconds,
-                bytes: p.bytes,
-                growth: r.growth,
-                layers,
-            });
-            store::record(&folder(a), &level, moves, bound, effort)?;
-        }
-        let what = match &r.end {
-            End::Found(moves) => {
-                let v =
-                    solution::verify(&level, moves).map_err(|e| format!("{}: {e}", level.name))?;
-                format!(
-                    "solved {} moves, {} stars\n     {}",
-                    v.moves,
-                    v.stars,
-                    solution::format(moves)
-                )
-            }
-            End::Exhausted if Some(options.max_moves) == below => {
-                format!("{} moves proven shortest", known.moves.len())
-            }
-            End::Exhausted => format!("no solution within {} moves", options.max_moves),
-            End::Stopped(why) => format!("stopped ({why})"),
-        };
-        println!(
-            "{:>3} {:<22} bound {bound:>3} f {:>3} states {:>11} expanded {:>11} layouts {:>9} {:>6.1} s {:>6.0} MB key {}+{} bits: {what}",
-            level.number.unwrap_or(0),
-            level.name,
-            p.f,
-            group(p.states),
-            group(p.expanded),
-            group(p.layouts),
-            p.seconds,
-            p.bytes as f64 / (1 << 20) as f64,
-            codec.critter_bits,
-            codec.layout_bytes * 8,
-        );
     }
     Ok(())
 }
 
+/// One search, and what it found stored. `false` if the solution found does not play back; then
+/// only the bound holds.
+fn solve_by(
+    a: &Args,
+    guard: &Option<MemoryGuard>,
+    level: &Arc<Level>,
+    rules: &Rules,
+) -> Result<bool, String> {
+    let mut playable = true;
+    if rules.start_outcome != Outcome::Rest {
+        return Err(format!("{}: starts {:?}", level.name, rules.start_outcome));
+    }
+    let codec = Codec::new(rules)?;
+    let all_stars = !a.has("--any");
+    let estimate = Estimate::new(rules, &codec, all_stars);
+    let aim = Finish {
+        estimate: &estimate,
+        all_stars,
+    };
+    let report = |p: &Progress| {
+        eprint!(
+            "\r  f {} expanded {} states {} layouts {} {:.1} GB {:.0} s   ",
+            p.f,
+            group(p.expanded),
+            group(p.states),
+            group(p.layouts),
+            p.bytes as f64 / (1u64 << 30) as f64,
+            p.seconds
+        );
+    };
+    // Only solutions shorter than the known one are of interest. If there are none, that one
+    // is proven.
+    let known = store::read(&folder(a), level)?;
+    let below = (known.complete(level) && all_stars).then(|| known.moves.len() as u32 - 1);
+    let max_moves = a.number("--max-moves")?.or(below).or(level.max_moves);
+    let time = a.number("--time")?.map(Duration::from_secs);
+    let options = Options {
+        guard: guard.as_ref(),
+        max_moves: max_moves.unwrap_or(MOST_MOVES).min(MOST_MOVES),
+        max_states: a.number("--max-states")?.unwrap_or(usize::MAX),
+        time,
+        weight: a.number("--weight")?.unwrap_or(4),
+        progress: (!a.has("--quiet")).then_some(&report),
+        ..Options::default()
+    };
+    let layers = a.has("--layers");
+    let r = if layers {
+        let max_moves = max_moves.ok_or(format!(
+            "{}: no solution known, --layers needs --max-moves",
+            level.name
+        ))?;
+        let gb = a.number::<f64>("--table")?;
+        let options = LayerOptions {
+            guard: guard.as_ref(),
+            max_moves: max_moves.min(MOST_MOVES),
+            max_states: options.max_states as u64,
+            time,
+            // Nothing shorter than the known solution is expected.
+            tracked: below.is_none_or(|b| max_moves > b),
+            table: gb.map(|n| (n * GB as f64) as u64),
+            forget: a.has("--forget"),
+            progress: options.progress,
+            ..LayerOptions::default()
+        };
+        LayerSearch::new(rules, &codec, options)?
+            .run(&rules.start, &aim)
+            .report
+    } else {
+        Search::new(rules, &codec, &aim).run(&rules.start, &options)
+    };
+    let p = r.progress;
+    // The bound holds for solutions with all stars, also when others were looked for.
+    let exact = options.weight == 4 || r.end == End::Exhausted;
+    let bound = if exact { r.bound } else { 0 };
+    // Before its end a search by layers knows no more than how many moves it has tried.
+    let stopped = layers && matches!(r.end, End::Stopped(_));
+    if let End::Found(moves) = &r.end {
+        playable = check(a)(level, moves).is_ok();
+    }
+    if !a.has("--no-record") && !stopped {
+        let moves: &[Move] = match &r.end {
+            End::Found(m) if playable => m,
+            _ => &[],
+        };
+        let effort = (bound > 0).then_some(store::Effort {
+            expanded: p.expanded,
+            stored: p.states,
+            seconds: p.seconds,
+            bytes: p.bytes,
+            growth: r.growth,
+            layers,
+        });
+        store::record_by(check(a), &folder(a), level, moves, bound, effort)?;
+    }
+    let what = match &r.end {
+        End::Found(moves) => {
+            let v = solution::verify_uncounted(level, moves)
+                .map_err(|e| format!("{}: {e}", level.name))?;
+            format!(
+                "solved {} moves, {} stars\n     {}",
+                v.moves,
+                v.stars,
+                solution::format(moves)
+            )
+        }
+        End::Exhausted if Some(options.max_moves) == below => {
+            format!("{} moves proven shortest", known.moves.len())
+        }
+        End::Exhausted => format!("no solution within {} moves", options.max_moves),
+        End::Stopped(why) => format!("stopped ({why})"),
+    };
+    // The game's own bug, which the bounds do not reckon with.
+    let shared = match (codec.overlaps(), codec.left_out()) {
+        (0, 0) => String::new(),
+        (n, 0) => format!("; things shared cells in {} ways", group(n as u64)),
+        (n, w) => format!(
+            "; things shared cells in {} ways, {} moves through a wall left out",
+            group(n as u64),
+            group(w)
+        ),
+    };
+    println!(
+        "{:>3} {:<22} bound {bound:>3} f {:>3} states {:>11} expanded {:>11} layouts {:>9} {:>6.1} s {:>6.0} MB key {}+{} bits: {what}{shared}",
+        level.number.unwrap_or(0),
+        level.name,
+        p.f,
+        group(p.states),
+        group(p.expanded),
+        group(p.layouts),
+        p.seconds,
+        p.bytes as f64 / (1 << 20) as f64,
+        codec.critter_bits,
+        codec.layout_bytes * 8,
+    );
+    Ok(playable)
+}
+
+/// Solutions that the game cannot play back have a folder of their own.
 fn folder(a: &Args) -> PathBuf {
-    a.get("--solutions")
-        .map_or_else(store::folder, PathBuf::from)
+    let usual = || match a.has("--uncounted") {
+        true => store::folder().join("uncounted"),
+        false => store::folder(),
+    };
+    a.get("--solutions").map_or_else(usual, PathBuf::from)
+}
+
+fn rules(a: &Args, level: &Arc<Level>) -> Result<Rules, String> {
+    match a.has("--uncounted") {
+        true => Rules::with_uncounted(level.clone()),
+        false => Rules::new(level.clone()),
+    }
+}
+
+fn check(a: &Args) -> store::Check {
+    match a.has("--uncounted") {
+        true => solution::verify_uncounted,
+        false => solution::verify,
+    }
 }
 
 /// The solution to start from: the one in the given file, the stored one, or the one in the
@@ -314,12 +373,13 @@ fn improve(a: &Args) -> Result<(), String> {
             continue;
         }
         let level = Arc::new(level);
-        let rules = Rules::new(level.clone())?;
+        let rules = rules(a, &level)?;
         let codec = Codec::new(&rules)?;
         let mut improver = Improver::new(&rules, &codec, true);
         improver.guard = guard.as_ref();
-        let time = a.number("--time")?.unwrap_or(60);
-        improver.deadline = Some(Instant::now() + Duration::from_secs(time));
+        let idle = a.number("--idle")?.map(Duration::from_secs);
+        let time = a.number("--time")?.or(idle.is_none().then_some(60));
+        improver.deadline = time.map(|t| Instant::now() + Duration::from_secs(t));
         let start = known(a, &level)?;
         let path = match improver.path(&start) {
             Ok(p) => p,
@@ -363,6 +423,9 @@ fn improve(a: &Args) -> Result<(), String> {
                 Err(e) => eprintln!("{}: {e}", level.name),
             }
         }
+        if let Some(idle) = idle {
+            improver.stop_when_idle(idle);
+        }
         let mut last = first;
         let path = improver.improve(
             path,
@@ -375,10 +438,17 @@ fn improve(a: &Args) -> Result<(), String> {
                     println!("    {t:>7.1} s {last} -> {} {how}", p.len());
                 }
                 last = p.len();
+                // Stored at once, so that nothing is lost when this is stopped.
+                if !a.has("--no-record")
+                    && let Err(e) =
+                        store::record_by(check(a), &folder(a), &level, &p.moves, 0, None)
+                {
+                    eprintln!("not stored: {e}");
+                }
             },
         );
         if !a.has("--no-record") {
-            store::record(&folder(a), &level, &path.moves, 0, None)?;
+            store::record_by(check(a), &folder(a), &level, &path.moves, 0, None)?;
         }
         let number = level.number.unwrap_or(0);
         let record = records.iter().find(|r| r.0 == number);
@@ -394,6 +464,62 @@ fn improve(a: &Args) -> Result<(), String> {
 }
 
 /// Writes the stored solutions with all stars in the form of `keys::text`.
+fn smooth(a: &Args) -> Result<(), String> {
+    use ff2solve::smooth::{measure, smooth};
+    use rayon::prelude::*;
+    let levels = match a.rest.first() {
+        Some(rooms) => find(rooms)?,
+        None => ff2solve::level::load_all(),
+    };
+    let one = |level: Level| -> Result<Option<(String, [usize; 5])>, String> {
+        let old = store::read(&folder(a), &level)?.moves;
+        if old.is_empty() {
+            return Ok(None);
+        }
+        let level = Arc::new(level);
+        let rules = Rules::strict(level.clone())?;
+        let new = smooth(&rules, &old).map_err(|e| format!("{}: {e}", level.name))?;
+        let changed = match a.has("--no-record") {
+            true => new != old,
+            false => store::reorder(&folder(a), &level, &new)?,
+        };
+        let ((c, d), (e, f)) = (measure(&old), measure(&new));
+        let line = format!(
+            "{:>3} {:<28} {:>4} moves  changes of critter {c:>3} -> {e:>3}  of direction {d:>3} -> {f:>3}",
+            level.number.unwrap_or(0),
+            level.name,
+            new.len(),
+        );
+        Ok(Some((line, [changed as usize, c, e, d, f])))
+    };
+    let results: Vec<_> = (levels.into_par_iter().with_max_len(1).map(one)).collect();
+    let (mut rooms, mut sum, mut bad) = (0, [0; 5], 0);
+    for r in results {
+        match r {
+            Ok(None) => {}
+            Ok(Some((line, r))) => {
+                if r[0] > 0 && !a.has("--quiet") {
+                    println!("{line}");
+                }
+                rooms += 1;
+                sum.iter_mut().zip(r).for_each(|(s, n)| *s += n);
+            }
+            Err(e) => {
+                bad += 1;
+                println!("{e}");
+            }
+        }
+    }
+    let [changed, c, e, d, f] = sum;
+    println!(
+        "{changed} of {rooms} solutions smoothed; changes of critter {c} -> {e}, of direction {d} -> {f}"
+    );
+    match bad {
+        0 => Ok(()),
+        _ => Err("some solutions could not be smoothed".into()),
+    }
+}
+
 fn moves(a: &Args) -> Result<(), String> {
     let levels = match a.rest.first() {
         Some(rooms) => find(rooms)?,
@@ -431,7 +557,7 @@ fn verify(a: &Args) -> Result<(), String> {
         if r.moves.is_empty() {
             continue;
         }
-        match solution::verify(&level, &r.moves) {
+        match check(a)(&level, &r.moves) {
             Ok(v) if v.stars == r.stars => good += 1,
             Ok(v) => {
                 bad += 1;
@@ -487,6 +613,7 @@ fn play(a: &Args) -> Result<(), String> {
         Some(text) => solution::parse(text)?,
         None => store::read(&folder(a), level)?.moves,
     };
+    let turns = solution::replay(level, &moves).map_or(Vec::new(), |(_, turns)| turns);
     if a.rest.len() < 2 {
         moves.truncate(a.number("--at")?.unwrap_or(usize::MAX));
     }
@@ -495,11 +622,16 @@ fn play(a: &Args) -> Result<(), String> {
         if c as usize >= level.critters.len() {
             return Err(format!("there is no critter {c}"));
         }
+        let free = turns.get(k).into_iter().flatten();
+        free.for_each(|f| f.play(&mut room));
         let outcome = room.step(c as usize, d);
         if outcome != reference::Outcome::Rest {
             println!("move {} ({c}{}): {outcome:?}", k + 1, d.letter());
             break;
         }
+    }
+    if let Some(last) = turns.get(moves.len()) {
+        last.iter().for_each(|f| f.play(&mut room));
     }
     let mut out = vec![vec!['.'; level.width as usize]; level.height as usize];
     let mut names = ('A'..='Z').chain('a'..='z').cycle();

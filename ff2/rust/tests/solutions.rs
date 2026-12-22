@@ -35,23 +35,50 @@ fn stored_solutions_work() {
     println!("{count} solutions");
 }
 
+/// The game stores only the moves it counts, and its playback and the hall of fame go by them. A
+/// solution that needs anything else in between has its own folder.
+#[test]
+fn only_uncounted_solutions_need_more_than_their_moves() {
+    for level in load_all() {
+        let best = store::read(&store::folder(), &level).unwrap();
+        if !best.moves.is_empty() {
+            let (_, free) = solution::replay(&level, &best.moves).unwrap();
+            assert!(free.iter().all(Vec::is_empty), "{}: {free:?}", level.name);
+        }
+        let r = store::read(&store::folder().join("uncounted"), &level).unwrap();
+        if r.moves.is_empty() {
+            continue;
+        }
+        assert!(
+            solution::verify(&level, &r.moves).is_err(),
+            "{}",
+            level.name
+        );
+        let v = solution::verify_uncounted(&level, &r.moves).unwrap();
+        assert_eq!((v.moves, v.stars), (r.moves.len(), r.stars));
+        assert!(v.moves < best.moves.len(), "{}: no use", level.name);
+    }
+}
+
 /// The files to play from, read back and pressed key by key: a press does what the game does with
 /// it, seen from the critter as it stands then.
 #[test]
 fn solutions_can_be_played_by_keys() {
-    for level in load_all() {
-        let r = store::read(&store::folder(), &level).unwrap();
-        if !r.complete(&level) {
+    let folders = [store::folder(), store::folder().join("uncounted")];
+    let all = load_all();
+    for (folder, level) in folders.iter().flat_map(|f| all.iter().map(move |l| (f, l))) {
+        let r = store::read(folder, level).unwrap();
+        if !r.complete(level) {
             continue;
         }
-        let text = keys::text(&level, &r.moves).unwrap();
-        let mut room = Room::new(&level);
-        let (mut counted, mut turned) = (0, None);
+        let text = keys::text(level, &r.moves).unwrap();
+        let mut room = Room::new(level);
+        let mut counted = 0;
         let mut end = Outcome::Rest;
         let presses = text.split_once("\n\n").unwrap().1.lines().flat_map(|line| {
             let (name, arrows) = line.split_at(line.find(|c: char| !c.is_ascii()).unwrap());
             let critter = (0..level.critters.len())
-                .find(|&k| keys::critter_key(&level, k).unwrap().1 == name.trim())
+                .find(|&k| keys::critter_key(level, k).unwrap().1 == name.trim())
                 .unwrap();
             arrows
                 .chars()
@@ -87,18 +114,19 @@ fn solutions_can_be_played_by_keys() {
             } else {
                 (species.is_fish() && dir == body.look.opposite(), dir)
             };
-            if thin {
-                // `step` turns by itself, so the turn waits for the move after it.
-                assert!(turns && turned.is_none(), "{}: no turn", level.name);
-                turned = Some((critter, dir));
+            if thin && species.is_crab() {
+                // A try in vain, which the game does not count.
+                let tried = room.step(critter, dir);
+                assert_eq!(tried, Outcome::Blocked, "{}", level.name);
+                end = room.outcome();
                 continue;
             }
-            assert_eq!(
-                turns.then_some((critter, dir)),
-                turned.take(),
-                "{}",
-                level.name
-            );
+            assert_eq!(turns, thin, "{}: a turn or not", level.name);
+            if thin {
+                room.turn(critter);
+                end = room.outcome();
+                continue;
+            }
             end = room.step(critter, sense);
             counted += 1;
         }

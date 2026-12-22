@@ -9,6 +9,10 @@ use crate::level::*;
 /// Cells around the room that still belong to the grid; anything further out does not exist.
 pub const MARGIN: i32 = 8;
 
+/// A room that has not come to rest after so many actions never will. It takes shared cells to
+/// get there, and the game then hangs.
+pub const ENDLESS: u32 = 10_000;
+
 /// What the room is doing; every action ends with an event (`Room::event`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Action {
@@ -96,7 +100,7 @@ impl<'a> Room<'a> {
             solved: false,
             moves: 0,
         };
-        room.regrid();
+        room.redraw();
         room.run();
         room
     }
@@ -136,6 +140,17 @@ impl<'a> Room<'a> {
         } else if species.is_fish() && dir == self.body[c].look.opposite() {
             self.attempt(c, dir, false);
             self.run();
+            // Partly outside and not able to leave, it turns back by itself again and again.
+            if self.body[c].placed && dir == self.body[c].look.opposite() && !self.dying {
+                return Outcome::Blocked;
+            }
+        }
+        // Turned, it may leave by itself in a room that a crab's step in vain has set going.
+        if !self.body[c].placed {
+            return Outcome::Blocked;
+        }
+        if self.outcome() != Outcome::Rest {
+            return self.outcome();
         }
         if !self.attempt(c, dir, true) {
             return if self.dying {
@@ -148,13 +163,46 @@ impl<'a> Room<'a> {
         self.outcome()
     }
 
+    /// A free turn of a fish or snail on the spot. It matters when a snail is about to fall out
+    /// of the room: it may crawl one more step by itself then, the way it looks.
+    pub fn turn(&mut self, critter: usize) {
+        let c = self.level.critters[critter];
+        assert!(!self.species(c).is_crab());
+        if self.body[c].placed && !self.dying && !self.solved {
+            self.body[c].look = self.body[c].look.opposite();
+            self.action = Action::Turn;
+            self.run();
+        }
+    }
+
+    /// Is something outside the room that goes only at the next event? That happens to an item
+    /// when the snail that held it there left after the game had looked at the item.
+    pub fn is_waiting(&self) -> bool {
+        self.placed().into_iter().any(|i| self.is_out(i))
+    }
+
+    /// Would the grid be another one if it were drawn anew?
+    pub fn is_stale(&self) -> bool {
+        let mut fresh = self.clone();
+        fresh.redraw();
+        fresh.grid != self.grid
+    }
+
+    /// Does everything stand in the same places, also in the grid? Looks and marks do not count.
+    pub fn same_places(&self, other: &Room) -> bool {
+        self.grid == other.grid
+            && self.body.iter().zip(&other.body).all(|(a, b)| {
+                a.placed == b.placed && (!a.placed || (a.x, a.y, a.stick) == (b.x, b.y, b.stick))
+            })
+    }
+
     /// Drop the `falling` marks left over from the last move, as any turn of a fish does.
     pub fn forget_falls(&mut self) {
         self.body.iter_mut().for_each(|b| b.falling = false);
     }
 
     fn run(&mut self) {
-        for _ in 0..100_000 {
+        for _ in 0..ENDLESS {
             if self.action == Action::Idle {
                 self.auto_exit();
                 if self.action == Action::Idle {
@@ -165,7 +213,8 @@ impl<'a> Room<'a> {
                 return;
             }
         }
-        panic!("{}: the room does not come to rest", self.level.name);
+        // The player never gets to move again.
+        self.dying |= !self.solved;
     }
 
     // ---- helpers ------------------------------------------------------------------------
@@ -224,7 +273,7 @@ impl<'a> Room<'a> {
 
     /// Cells an object fills. Walls continue to the sides from the room's border columns, and
     /// up and down from its border rows (10013cd0).
-    fn cells(&self, i: usize) -> Vec<(i32, i32)> {
+    pub(crate) fn cells(&self, i: usize) -> Vec<(i32, i32)> {
         let (o, b) = (&self.level.objects[i], &self.body[i]);
         let mut out: Vec<_> = o.cells.iter().map(|&(x, y)| (b.x + x, b.y + y)).collect();
         if o.kind == Kind::Wall {
@@ -249,15 +298,24 @@ impl<'a> Room<'a> {
         out
     }
 
-    fn regrid(&mut self) {
+    /// Draw the whole grid anew; what comes later in the room's list wins a shared cell
+    /// (10015330).
+    pub fn redraw(&mut self) {
         let size = (self.level.width + 2 * MARGIN) * (self.level.height + 2 * MARGIN);
         self.grid = vec![None; size as usize];
         for i in self.solid() {
-            for (x, y) in self.cells(i) {
-                if self.in_grid(x, y) {
-                    let c = self.cell(x, y);
-                    self.grid[c] = Some(i);
-                }
+            self.fill(i, Some(i));
+        }
+    }
+
+    /// Set the cells of `i`, whoever is in them (10013cd0, 10013f70). The game clears and draws
+    /// only what moves. So where objects shared cells, one that stays behind is missing there:
+    /// nothing meets it in those cells until the next `redraw`.
+    fn fill(&mut self, i: usize, value: Option<usize>) {
+        for (x, y) in self.cells(i) {
+            if self.in_grid(x, y) {
+                let c = self.cell(x, y);
+                self.grid[c] = value;
             }
         }
     }
@@ -279,10 +337,16 @@ impl<'a> Room<'a> {
         out
     }
 
-    /// Other objects in the cells of `i` shifted by `d`.
+    /// Other objects in the cells of `i` shifted by `d`. A wall counts without what continues it
+    /// up and down from the room: nothing rests on that part.
     fn ahead(&self, i: usize, d: Dir) -> Vec<usize> {
+        let height = self.level.height;
+        let wall = self.level.objects[i].kind == Kind::Wall;
         let mut out: Vec<usize> = Vec::new();
         for (x, y) in self.cells(i) {
+            if wall && !(0..height).contains(&y) {
+                continue;
+            }
             if let Some(o) = self.at(x + d.dx(), y + d.dy())
                 && o != i
                 && !out.contains(&o)
@@ -360,6 +424,11 @@ impl<'a> Room<'a> {
 
     /// Shift everything marked `moved` (1001ad00).
     fn execute(&mut self, d: Dir, action: Action, actor: Option<usize>) {
+        let mut moved = self.solid();
+        moved.retain(|&i| self.body[i].moved);
+        for &i in &moved {
+            self.fill(i, None);
+        }
         for i in self.placed() {
             if !self.body[i].moved {
                 continue;
@@ -372,7 +441,9 @@ impl<'a> Room<'a> {
                 _ => Some(i) != actor,
             };
         }
-        self.regrid();
+        for &i in &moved {
+            self.fill(i, Some(i));
+        }
         self.action = action;
         self.actor = actor;
     }
@@ -460,7 +531,7 @@ impl<'a> Room<'a> {
             (b.x, b.y) = (x, y);
             b.disturbed = false;
         }
-        self.regrid();
+        self.redraw();
         self.action = Action::Idle;
         false
     }
@@ -480,7 +551,10 @@ impl<'a> Room<'a> {
             (Some(o), _) | (None, Some(o)) if is_critter(o) => return false,
             (Some(_), _) => {
                 self.body[c].stick = f;
+                self.body[c].disturbed = false;
                 self.action = Action::InnerCorner;
+                self.actor = Some(c);
+                return true;
             }
             (None, None) => {
                 (self.body[c].x, self.body[c].y) = b;
@@ -494,7 +568,7 @@ impl<'a> Room<'a> {
         }
         self.body[c].disturbed = false;
         self.actor = Some(c);
-        self.regrid();
+        self.redraw();
         true
     }
 
@@ -718,7 +792,7 @@ impl<'a> Room<'a> {
         for i in self.placed() {
             if self.is_out(i) {
                 self.body[i].placed = false;
-                self.regrid();
+                self.fill(i, None);
             }
         }
         self.solved |= self.goal_reached();
@@ -731,11 +805,11 @@ impl<'a> Room<'a> {
         if let (Action::StepUp(d), Some(c)) = (self.action, actor) {
             match self.push(c, d, true) {
                 Some(_) => self.execute(d, Action::StepUpEnd, Some(c)),
-                // The game would try again for ever.
-                None => panic!(
-                    "{}: a crab got stuck in the middle of a step",
-                    self.level.name
-                ),
+                // Stuck in the middle of the step: the game tries again for ever.
+                None => {
+                    self.dying |= !self.solved;
+                    return false;
+                }
             }
         } else {
             if self.action != Action::Fall {
@@ -818,13 +892,15 @@ impl<'a> Room<'a> {
         false
     }
 
-    /// 1001ce90
+    /// 1001ce90. Only the shape itself is dangerous, not what a wall adds around the room.
     fn danger_kills(&self) -> bool {
         self.placed()
             .into_iter()
             .filter(|&i| self.level.objects[i].dangerous)
             .any(|i| {
-                self.cells(i).iter().any(|&(x, y)| {
+                let b = &self.body[i];
+                let shape = self.level.objects[i].cells.iter();
+                shape.map(|&(x, y)| (b.x + x, b.y + y)).any(|(x, y)| {
                     [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)]
                         .iter()
                         .any(|(dx, dy)| {

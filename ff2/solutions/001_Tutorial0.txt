@@ -4,4 +4,4 @@ stars: 0 of 0
 at least: 23 (proven: no shorter solution with all stars)
 search: 120 expanded, 120 stored, 0.0 s, 2495992 bytes, growth 1.5796
 
-0RRUUURRRUURRRRDLRRRDRRR
+0UUUUURRRRRRRRRDLRRRDRRR

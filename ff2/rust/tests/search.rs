@@ -45,7 +45,7 @@ fn breadth_first(rules: &Rules, limit: usize) -> Option<(HashMap<Key, u32>, Vec<
         room.load(&s);
         for c in 0..rules.critters {
             for dir in Dir::ALL {
-                match room.step(c, dir) {
+                room.results(c, dir, |room, outcome| match outcome {
                     Outcome::Rest => {
                         depth.entry(key(&room.state)).or_insert_with(|| {
                             states.push(room.state.clone());
@@ -54,8 +54,7 @@ fn breadth_first(rules: &Rules, limit: usize) -> Option<(HashMap<Key, u32>, Vec<
                     }
                     Outcome::Solved if room.state.stars == 0 && best.is_none() => best = Some(d),
                     _ => {}
-                }
-                room.undo();
+                });
             }
         }
         if states.len() > limit {
@@ -259,7 +258,7 @@ fn improver_remembers_windows() {
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(
         &file,
-        text.replacen("ff2solve windows 1 ", "ff2solve windows 1 0", 1),
+        text.replacen("ff2solve windows ", "ff2solve windows 0", 1),
     )
     .unwrap();
     let mut third = Improver::new(&rules, &codec, true);

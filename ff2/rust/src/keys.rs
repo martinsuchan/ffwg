@@ -6,12 +6,16 @@
 //! - A fish, seahorse or turtle that looks the other way only turns at the first press.
 //! - A snail crawls on for every arrow but the one straight back, which turns it. So it gets the
 //!   arrow of the way it really goes, where our solutions have only the two senses of crawling.
+//! - A snail that falls out of the room by another critter's move may have to look the right way
+//!   for it. Then it gets the arrow that turns it, and no move of its own.
+//! - A crab that cannot go where its arrow points stays. That is no move either, but it can matter
+//!   where objects overlap, see `solution::Free`.
 
 use crate::level::{Dir, Level, Species, snail_forward};
 use crate::reference::{Outcome, Room};
-use crate::solution::Move;
+use crate::solution::{self, Free, Move};
 
-/// One press of an arrow key. A turn does not count as a move.
+/// One press of an arrow key. A turn does not count as a move, nor does a try in vain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Press {
     pub dir: Dir,
@@ -46,35 +50,54 @@ pub fn critter_key(level: &Level, c: usize) -> Result<(char, &'static str), Stri
 /// The keys for a solution. It is replayed by the literal rules, which know where the critters
 /// look and what the snails hold on to.
 pub fn rows(level: &Level, moves: &[Move]) -> Result<Vec<Row>, String> {
+    let (_, free) = solution::replay(level, moves).map_err(|e| format!("{}: {e}", level.name))?;
     let mut room = Room::new(level);
     let mut out: Vec<Row> = Vec::new();
-    for (k, &(c, d)) in moves.iter().enumerate() {
-        let c = c as usize;
-        let at = || format!("{}: move {} of {}", level.name, k + 1, moves.len());
-        let object = *level.critters.get(c).ok_or_else(at)?;
+    let mut press = |c: usize, p: Press| -> Result<(), String> {
         let (key, _) = critter_key(level, c)?;
+        if out.last().is_none_or(|r| r.key != key) {
+            let presses = Vec::new();
+            out.push(Row { key, presses });
+        }
+        out.last_mut().unwrap().presses.push(p);
+        Ok(())
+    };
+    for (k, free) in free.iter().enumerate() {
+        for f in free {
+            let (c, dir) = match *f {
+                Free::Try(c, d) => (c as usize, d),
+                Free::Turn(c) => {
+                    let object = level.critters[c as usize];
+                    let body = &room.body[object];
+                    let dir = match level.objects[object].critter {
+                        Some(Species::Snail) => snail_forward(body.look.opposite(), body.stick),
+                        _ => body.look.opposite(),
+                    };
+                    (c as usize, dir)
+                }
+            };
+            press(c, Press { dir, turn: true })?;
+            f.play(&mut room);
+        }
+        let Some(&(c, d)) = moves.get(k) else {
+            break;
+        };
+        let c = c as usize;
+        let object = level.critters[c];
         let body = &room.body[object];
         let (dir, turn) = match level.objects[object].critter.unwrap() {
             Species::Snail => (snail_forward(d, body.stick), body.look != d),
             s if s.is_fish() => (d, d == body.look.opposite()),
             _ => (d, false),
         };
-        if out.last().is_none_or(|r| r.key != key) {
-            let presses = Vec::new();
-            out.push(Row { key, presses });
-        }
-        let presses = &mut out.last_mut().unwrap().presses;
         if turn {
-            presses.push(Press { dir, turn });
+            press(c, Press { dir, turn })?;
         }
-        presses.push(Press { dir, turn: false });
-        match room.step(c, d) {
-            Outcome::Rest => {}
-            Outcome::Solved if k + 1 == moves.len() => return Ok(out),
-            o => return Err(format!("{}: {o:?}", at())),
-        }
+        press(c, Press { dir, turn: false })?;
+        room.step(c, d);
     }
-    Err(format!("{}: not solved at the end", level.name))
+    assert!(room.outcome() == Outcome::Solved);
+    Ok(out)
 }
 
 fn arrow(p: Press) -> char {

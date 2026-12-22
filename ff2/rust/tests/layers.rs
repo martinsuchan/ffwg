@@ -1,7 +1,10 @@
 //! The search by layers against a plain search and against A*: the same states in every layer, the
 //! same lengths and proofs. Equal lengths alone would not show a few lost states.
-//! Needs the exported rooms; without them there is nothing to check.
+//! Most of it needs the exported rooms; without them there is little to check.
 
+mod common;
+
+use common::{Random, describe, random_room};
 use ff2solve::codec::Codec;
 use ff2solve::estimate::{Estimate, NEVER};
 use ff2solve::layers::{LayerOptions, LayerReport, LayerSearch};
@@ -43,23 +46,24 @@ fn plain(
             break;
         }
         let mut next = Vec::new();
+        let mut solved = false;
         for s in &layer {
             let mut room = Room::new(rules);
             room.load(s);
             for c in 0..rules.critters {
                 for d in Dir::ALL {
-                    match room.step(c, d) {
-                        Outcome::Solved if room.state.stars == 0 => {
-                            return Some((layers, Some(moves)));
-                        }
+                    room.results(c, d, |room, outcome| match outcome {
+                        Outcome::Solved if room.state.stars == 0 => solved = true,
                         Outcome::Rest
                             if keep(&room.state, moves) && known.insert(key(&room.state)) =>
                         {
                             next.push(room.state.clone());
                         }
                         _ => {}
+                    });
+                    if solved {
+                        return Some((layers, Some(moves)));
                     }
-                    room.undo();
                 }
             }
         }
@@ -145,7 +149,9 @@ fn every_layer_has_the_states_of_a_plain_search() {
                             assert!(same.clone().all(|(a, b)| a >= b), "{what}");
                         } else {
                             assert_eq!(r.layers, layers, "{what}");
-                            assert_eq!(r.report.progress.expanded, layers.iter().sum::<u64>());
+                            let (some, all) = (r.report.progress.expanded, layers.iter().sum());
+                            // Once one thread has the solution, the others need not finish.
+                            assert!(some == all || some < all && shortest.is_some(), "{what}");
                         }
                     }
                 }
@@ -157,6 +163,50 @@ fn every_layer_has_the_states_of_a_plain_search() {
         println!("{rooms} searches compared");
         assert!(rooms >= 20);
     }
+}
+
+/// Rooms unlike the game's, for one with two equal fish: they swap their numbers in a packed state.
+#[test]
+fn every_layer_in_random_rooms() {
+    let (rooms, twins) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    (0..3000).into_par_iter().for_each(|n: u64| {
+        let level = Arc::new(random_room(&mut Random((n + 1) << 32)));
+        if level.critters.is_empty() {
+            return;
+        }
+        let rules = Rules::new(level.clone()).unwrap();
+        if rules.start_outcome != Outcome::Rest {
+            return;
+        }
+        let codec = Codec::new(&rules).unwrap();
+        let estimate = Estimate::new(&rules, &codec, true);
+        let aim = Finish {
+            estimate: &estimate,
+            all_stars: true,
+        };
+        let max_moves = 25;
+        let Some((layers, shortest)) = plain(&rules, &codec, &estimate, max_moves, 5_000) else {
+            return;
+        };
+        let options = LayerOptions {
+            max_moves,
+            threads: 1,
+            sizes: Some((1 << 10, 1 << 14)),
+            tracked: true,
+            ..LayerOptions::default()
+        };
+        let search = LayerSearch::new(&rules, &codec, options).unwrap();
+        let r = search.run(&rules.start, &aim);
+        let what = format!("room {n} {}", describe(&level));
+        checked(&level, &r, shortest, max_moves, &what);
+        assert_eq!(r.layers, layers, "{what}");
+        rooms.fetch_add(1, Ordering::Relaxed);
+        let equal = |c| rules.is_fish(c) && codec.equal_to(c).count() > 1;
+        twins.fetch_add((0..rules.critters).any(equal) as usize, Ordering::Relaxed);
+    });
+    let (rooms, twins) = (rooms.into_inner(), twins.into_inner());
+    println!("{rooms} rooms, {twins} with equal fish");
+    assert!(rooms > 1000 && twins > 20);
 }
 
 #[test]

@@ -2,6 +2,6 @@ room: 12 Let's Do That Again! (CrabTutorial2)
 moves: 69
 stars: 0 of 0
 at least: 69 (proven: no shorter solution with all stars)
-search: 289 expanded, 289 stored, 0.0 s, 2940619 bytes, growth 1.1055
+search: 289 expanded, 289 stored, 0.0 s, 2952141 bytes, growth 1.1041
 
 0LLLLLLLLLRRRRRRRRRRRRRRLLLLRRLLLLLLLLLRRLLLLLLRRRRRRRRRRRRRRLRRRRRRRR

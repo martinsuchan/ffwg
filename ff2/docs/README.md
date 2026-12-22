@@ -11,6 +11,12 @@ One file per milestone, `NNN-YYYY-MM-DD-slug.md`, numbered in the order of the w
 - [007](007-2026-12-21-crab-step-star-bound.md): A lower bound that was one too high for a crab's step to a star; Pearls of Wisdom proven again
 - [008](008-2026-12-21-search-by-layers.md): A search by layers in a few bytes per state; Junction proven
 - [009](009-2026-12-21-object-to-be-moved.md): A lower bound for rooms where an object has to be moved; Rescue Agent T proven
+- [010](010-2026-12-22-audit.md): Audit: the rules against the game's own code, random rooms as tests, a quicker search; Compressed in 67 moves by a bug of the game
+- [011](011-2026-12-22-three-more-by-layers.md): The Den in 127 moves instead of 248; Dentists, Dumped Snowmen and The Den proven by layers
+- [012](012-2026-12-22-only-solutions-that-play-back.md): Only solutions that the game can play back; Compressed in 69 moves; shorter solutions for nine more rooms
+- [013](013-2026-12-22-solutions-from-video.md): Solutions read off videos
+- [014](014-2026-12-22-improve-until-idle.md): `improve --idle`: on until nothing more is found; 26 rooms shorter
+- [015](015-2026-12-22-smooth.md): `smooth`: the stored solutions in an order that is easier to follow
 
 Kept up to date:
 

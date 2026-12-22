@@ -12,6 +12,7 @@ pub mod near;
 pub mod physics;
 pub mod reference;
 pub mod search;
+pub mod smooth;
 pub mod solution;
 pub mod store;
 pub mod stuck;

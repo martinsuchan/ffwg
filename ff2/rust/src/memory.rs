@@ -220,7 +220,7 @@ impl MemoryGuard {
                 let gb: f64 = n.parse().map_err(|_| {
                     format!("bad --memory {text}: auto, max, off or a number of GB")
                 })?;
-                if !(gb > 0.0) {
+                if gb.is_nan() || gb <= 0.0 {
                     return Err(format!("bad --memory {text}: must be positive"));
                 }
                 Ok(Some(Self::fixed((gb * GB as f64) as i64)))
@@ -376,7 +376,7 @@ pub fn group(value: u64) -> String {
     let digits = value.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);

@@ -2,7 +2,8 @@
 //! what is known of the room, the moves follow after an empty line.
 
 use crate::level::{Level, ff2_root};
-use crate::solution::{self, Move};
+use crate::solution::{self, Move, Verdict};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -86,10 +87,14 @@ pub fn folder() -> PathBuf {
 
 pub fn read(dir: &Path, level: &Level) -> Result<Record, String> {
     let path = dir.join(file_name(level));
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Ok(Record::default());
-    };
     let bad = |e: String| format!("{}: {e}", path.display());
+    // Only a file that is not there is an empty one. A file that cannot be read may hold a
+    // better solution, and the next one stored would replace it.
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Record::default()),
+        Err(e) => return Err(bad(e.to_string())),
+    };
     let text = text.replace('\r', "");
     let (head, moves) = text.split_once("\n\n").ok_or(bad("no moves".into()))?;
     let mut record = Record {
@@ -158,10 +163,25 @@ pub fn record(
     at_least: u32,
     effort: Option<Effort>,
 ) -> Result<bool, String> {
+    record_by(solution::verify, dir, level, moves, at_least, effort)
+}
+
+/// How a solution is checked: `solution::verify` or `solution::verify_uncounted`.
+pub type Check = fn(&Level, &[Move]) -> Result<Verdict, String>;
+
+/// As `record`, with another check of the solution.
+pub fn record_by(
+    check: Check,
+    dir: &Path,
+    level: &Level,
+    moves: &[Move],
+    at_least: u32,
+    effort: Option<Effort>,
+) -> Result<bool, String> {
     let old = read(dir, level)?;
     let mut new = old.clone();
     if !moves.is_empty() {
-        let v = solution::verify(level, moves).map_err(|e| format!("{}: {e}", level.name))?;
+        let v = check(level, moves).map_err(|e| format!("{}: {e}", level.name))?;
         let found = Record {
             moves: moves.to_vec(),
             stars: v.stars,
@@ -190,6 +210,21 @@ pub fn record(
         ));
     }
     write(dir, level, &new)?;
+    Ok(true)
+}
+
+/// Stores the moves of the solution in the file in another order. Returns whether the file changed.
+pub fn reorder(dir: &Path, level: &Level, moves: &[Move]) -> Result<bool, String> {
+    let mut r = read(dir, level)?;
+    if r.moves == moves {
+        return Ok(false);
+    }
+    let v = solution::verify(level, moves).map_err(|e| format!("{}: {e}", level.name))?;
+    if (v.moves, v.stars) != (r.moves.len(), r.stars) {
+        return Err(format!("{}: not the same solution", level.name));
+    }
+    r.moves = moves.to_vec();
+    write(dir, level, &r)?;
     Ok(true)
 }
 

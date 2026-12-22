@@ -1,0 +1,8 @@
+room: 86 Compressed (NotEnoughSpace)
+moves: 67
+stars: 0 of 0
+at least: 67 (proven: no shorter solution with all stars)
+search: 30884254 expanded, 50259099 stored, 66.4 s, 1159617744 bytes, growth 1.5838
+
+4L 2L 4L 2R 1LLLD 4L 0D 1R 4L 1L 0U 3R 2R 3RR 2RR 1DLL 3R 0L 3RR 0R 2LL 0D 2R 1RR 3L 2R 1U 0U 1UR
+0LL 3L 1U 0UUDD 2LL 0UU 2R 1UU 0UR 1UU 0RRRLRRR 4L

@@ -29,7 +29,7 @@ use crate::estimate::{Estimate, Fields, NEVER};
 use crate::level::Dir;
 use crate::memory::MemoryGuard;
 use crate::physics::{Outcome, Room, Rules, State};
-use crate::search::{Aim, End, Progress, Reach, Report, find_step, growth};
+use crate::search::{Aim, End, LOST_WAY, Progress, Reach, Report, find_step, growth};
 use crate::solution::Move;
 use crate::table::{Home, Visited};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -356,6 +356,8 @@ pub struct LayerSearch<'a> {
     most_layouts: u64,
     /// `BACK_BITS`, or 0 if there is no room for them.
     back_bits: u32,
+    /// Fish that no other is equal to.
+    single: u64,
     began: Instant,
     last_report: Mutex<Instant>,
 }
@@ -388,6 +390,9 @@ impl<'a> LayerSearch<'a> {
             critters,
             most_layouts,
             back_bits,
+            single: (0..rules.critters)
+                .filter(|&c| rules.is_fish(c) && codec.equal_to(c).count() == 1)
+                .fold(0, |set, c| set | 1 << c),
             began: Instant::now(),
             last_report: Mutex::new(Instant::now()),
         })
@@ -464,17 +469,17 @@ impl<'a> LayerSearch<'a> {
         for next in &between {
             self.codec.layout(next, &mut want);
             let critters = self.codec.critters(next);
-            out.push(find_step(&mut room, |room, outcome| {
-                outcome == Outcome::Rest && self.codec.critters(&room.state) == critters && {
-                    self.codec.layout(&room.state, &mut bytes);
-                    bytes == want
-                }
-            }));
+            let step = find_step(self.codec, &mut room, |room, outcome| {
+                let s = &room.state;
+                outcome == Outcome::Rest && self.codec.is_key(s, &want, critters, &mut bytes)
+            });
+            out.push(step.ok_or(LOST_WAY)?);
             room.commit();
         }
-        out.push(find_step(&mut room, |room, outcome| {
+        let step = find_step(self.codec, &mut room, |room, outcome| {
             outcome == Outcome::Solved && aim.accepts_end(&room.state)
-        }));
+        });
+        out.push(step.ok_or(LOST_WAY)?);
         Ok(out)
     }
 
@@ -497,6 +502,8 @@ impl<'a> LayerSearch<'a> {
             None => match self.search::<Tagged>(from, aim, length, true).0 {
                 Ended::Found(n, Some(m)) if n == length => m,
                 Ended::Stopped(why) => return Err(why),
+                // Bounds take it for granted that nothing shares cells.
+                _ if self.codec.overlaps() > 0 => return Err(LOST_WAY),
                 _ => panic!("{}: lost a way of {length} moves", self.rules.level.name),
             },
         };
@@ -795,38 +802,37 @@ impl<'a> LayerSearch<'a> {
                 if skip == move_code(c, d) {
                     continue;
                 }
-                let outcome = w.room.step(c, d);
-                if outcome == Outcome::Blocked {
-                    continue;
-                }
-                let next = match outcome {
-                    Outcome::Solved => {
-                        let done = task.aim.accepts_end(&w.room.state);
-                        w.room.undo();
-                        if done {
+                let mut tried = Some(w.room.step(c, d));
+                while let Some(outcome) = tried {
+                    let next = match outcome {
+                        Outcome::Solved if task.aim.accepts_end(&w.room.state) => {
+                            w.room.undo();
                             return true;
                         }
-                        continue;
+                        Outcome::Rest => {
+                            let next = self.successor(task, w, number);
+                            next.map(|(number, length)| (number, length, self.back(w, c, d)))
+                        }
+                        _ => None,
+                    };
+                    if outcome != Outcome::Blocked {
+                        w.room.undo();
                     }
-                    Outcome::Rest => self.successor(task, w, number),
-                    _ => None,
-                };
-                let back = self.back(w, c, d);
-                w.room.undo();
-                let Some((number, length)) = next else {
-                    continue;
-                };
-                if task.target == Some(number) {
-                    return true;
+                    if let Some((number, length, back)) = next {
+                        if task.target == Some(number) {
+                            return true;
+                        }
+                        let home = task.visited.home(number);
+                        pending.push(Pending {
+                            number,
+                            home,
+                            back,
+                            tag,
+                            length,
+                        });
+                    }
+                    tried = w.room.turned(c, d);
                 }
-                let home = task.visited.home(number);
-                pending.push(Pending {
-                    number,
-                    home,
-                    back,
-                    tag,
-                    length,
-                });
             }
         }
         false
@@ -834,11 +840,11 @@ impl<'a> LayerSearch<'a> {
 
     /// The code of the move that takes back the last one, 0 if there is none. A fish that swam
     /// without moving anything or taking a star can: its old place is empty, and all else stands
-    /// as it did there.
+    /// as it did there. Two equal fish may swap their numbers, so theirs would not say which.
     #[inline]
     fn back(&self, w: &Worker<'a>, c: usize, d: Dir) -> u64 {
         let alone = w.room.changed() == 1 << c && w.room.state.stars == w.room.base().stars;
-        if self.back_bits > 0 && alone && self.rules.is_fish(c) {
+        if self.back_bits > 0 && alone && self.single >> c & 1 != 0 && w.room.is_plain() {
             move_code(c, d.opposite())
         } else {
             0
@@ -857,7 +863,11 @@ impl<'a> LayerSearch<'a> {
         let s = &w.room.state;
         let length = |e: u32| Some(task.moves + e).filter(|&n| e != NEVER && n <= task.max_moves);
         let items = !((1u64 << self.rules.critters) - 1);
-        if w.room.changed() & items == 0 && s.stars == w.room.base().stars {
+        let plain = w.room.is_plain();
+        if !plain && !self.codec.holds(s) {
+            return None;
+        }
+        if plain && w.room.changed() & items == 0 && s.stars == w.room.base().stars {
             let length = length(task.aim.estimate(s, w.tag))?;
             let layout = from - from % self.critters;
             return Some((layout + self.codec.critter_number(s), length));
@@ -881,16 +891,14 @@ impl<'a> LayerSearch<'a> {
     #[inline]
     fn load(&self, layouts: &Layouts, w: &mut Worker<'a>, number: u64) {
         let (layout, critters) = (number / self.critters, number % self.critters);
-        if w.layout == Some(layout) {
+        if w.layout == Some(layout) && w.state.odd.is_empty() {
             self.codec.place_critter_number(critters, &mut w.state);
-            let n = self.rules.critters;
-            let placed = w.state.placed & ((1 << n) - 1);
-            w.room
-                .load_critters(&w.state.pos[..n], &w.state.stick[..n], placed);
+            w.room.load_critters(&w.state);
         } else {
             w.tag = layouts.get(layout as u32, &mut w.bytes);
             self.codec.place_layout(&w.bytes, &mut w.state);
             self.codec.place_critter_number(critters, &mut w.state);
+            self.codec.place_odd(&w.bytes, &mut w.state);
             w.room.load(&w.state);
             w.layout = Some(layout);
         }
@@ -904,6 +912,7 @@ impl<'a> LayerSearch<'a> {
         self.codec.place_layout(&bytes, &mut s);
         self.codec
             .place_critter_number(number % self.critters, &mut s);
+        self.codec.place_odd(&bytes, &mut s);
         s
     }
 

@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 fn check(level: ff2solve::level::Level, text: &str) {
     let name = level.name.clone();
-    let rules = Rules::new(Arc::new(level)).unwrap();
+    let rules = Rules::with_uncounted(Arc::new(level)).unwrap();
     let codec = Codec::new(&rules).unwrap();
     let moves = solution::parse(text).unwrap();
     let mut room = Room::new(&rules);
@@ -40,6 +40,7 @@ fn check(level: ff2solve::level::Level, text: &str) {
         let critters = codec.critters(s);
         codec.place_layout(&bytes, &mut unpacked);
         codec.place_critters(critters, &mut unpacked);
+        codec.place_odd(&bytes, &mut unpacked);
         codec.layout(&unpacked, &mut again);
         assert!(
             again == bytes && codec.critters(&unpacked) == critters,
@@ -66,7 +67,10 @@ fn check(level: ff2solve::level::Level, text: &str) {
         room.load(s);
         for c in 0..rules.critters {
             for d in Dir::ALL {
-                if room.step(c, d) == Outcome::Rest {
+                room.results(c, d, |room, outcome| {
+                    if outcome != Outcome::Rest {
+                        return;
+                    }
                     let there = e.of(&room.state, e.tag(&room.state));
                     if here != NEVER && there + 1 < here {
                         let parts = |s: &State, m: usize| {
@@ -82,8 +86,7 @@ fn check(level: ff2solve::level::Level, text: &str) {
                         );
                     }
                     assert!(here != NEVER || there == NEVER, "{name}: back from never");
-                }
-                room.undo();
+                });
             }
         }
     };
@@ -105,10 +108,15 @@ fn check(level: ff2solve::level::Level, text: &str) {
     let mut fields = Fields::default();
     for to in (0..total).step_by(total / 12 + 1) {
         let e = Estimate::toward(&rules, &codec, &mut fields, &states[to]);
-        for k in to.saturating_sub(40)..=to {
-            let h = e.of(&states[k], e.tag(&states[k]));
+        for (k, s) in states
+            .iter()
+            .enumerate()
+            .take(to + 1)
+            .skip(to.saturating_sub(40))
+        {
+            let h = e.of(s, e.tag(s));
             assert!(h as usize <= to - k, "{name}: {h} from {k} to {to}");
-            consistent(&e, &states[k], &mut room);
+            consistent(&e, s, &mut room);
         }
     }
 }
