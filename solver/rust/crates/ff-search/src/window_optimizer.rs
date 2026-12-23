@@ -35,6 +35,7 @@
 //! the block token are), so byte indices are move indices. C# exceptions become
 //! [`WindowError`] (argument / invalid-operation, same messages).
 
+pub mod own_length;
 mod search;
 mod shared;
 pub mod sites;
@@ -50,6 +51,7 @@ use ff_physics::{Level, Room, RoomSnapshot, UnitDef};
 use crate::level_reduction::LevelReduction;
 use crate::thread_clock::ThreadClock;
 
+pub use own_length::KnownLength;
 pub use sites::{BlockedTest, ContainsBlockedFn, SiteClimbOptions, SitesFn, StartedFn};
 
 use search::WindowSearch;
@@ -309,6 +311,8 @@ pub struct WindowOptions {
     pub is_known_barren: Option<KnownBarrenFn>,
     /// Stop after this long, keeping whatever was found. Checked between windows and inside each.
     pub time_limit: Option<Duration>,
+    /// Stop after so long without a gain. Only [`WindowOptimizer::optimize_own_length`] knows it.
+    pub idle_limit: Option<Duration>,
     /// Whether a window may end with identical items swapped (docs/022).
     pub merge_identical_items: bool,
     /// Skip moves that undo a fast move, as the main solver does (docs/028, the window rules).
@@ -344,6 +348,7 @@ impl Default for WindowOptions {
             window_memory_limit: None,
             is_known_barren: None,
             time_limit: None,
+            idle_limit: None,
             merge_identical_items: true,
             skip_reversals: true,
             symbols: None,

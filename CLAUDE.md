@@ -45,6 +45,7 @@ scripts\publish.ps1            # web: deployable static site in publish/
 scripts\build-solver.ps1       # solver: build + tests (-Publish = Native AOT exe)
 scripts\build-solver-rs.ps1    # solver (Rust port): build + tests (-Target all = win/linux x64/arm64)
 scripts\build-ff2.ps1          # ff2: build + tests (-Pgo = also a profile-guided build)
+scripts\prove-ff2.ps1          # ff2: long exact searches in a window of their own (-Tasks "29:176,154" -Memory max)
 scripts\compare-solvers.ps1    # solver: interleaved C# vs Rust benchmark
 scripts\export-levels.ps1      # regenerate solver/levels/*.json from legacy Lua (via web loader)
 scripts\test-transformer.ps1   # transformer: unit suite (-Full = every level vs the C# engine)

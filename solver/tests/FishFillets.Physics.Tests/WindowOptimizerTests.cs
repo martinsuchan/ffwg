@@ -76,9 +76,9 @@ public sealed class WindowOptimizerTests
 
     /// <summary>
     /// The <see cref="WindowOptions.Windows"/> hook searches exactly the windows it
-    /// lists. redhat's bundled solution is 4 moves shorter than the game's, by one
-    /// local shortcut: the rooms along the two differ from state 220 to 247 of the
-    /// original. A window around that finds the shortcut, a window elsewhere finds
+    /// lists. redhat's bundled solution is 8 moves shorter than the archive's, by two
+    /// local shortcuts of 4. For the second the rooms along the two differ from state 220
+    /// to 247 of the original. A window around that finds the shortcut, a window elsewhere finds
     /// nothing. (The move strings differ only in [220, 246], but a window ending
     /// there misses the room the shortcut rejoins at, and saves 2.)
     /// </summary>
@@ -88,7 +88,7 @@ public sealed class WindowOptimizerTests
         Level level = TestCorpus.Instance.LoadLevel("redhat");
         string original = TestCorpus.Solution("redhat");
         Assert.IsTrue(TestCorpus.Instance.TryReadSolution("redhat", out string best));
-        Assert.AreEqual(original.Length - 4, best.Length, "redhat: the bundled solution changed");
+        Assert.AreEqual(original.Length - 8, best.Length, "redhat: the bundled solution changed");
 
         int calls = 0;
         OptimizeResult covering = new WindowOptimizer(level).Optimize(original, new WindowOptions
@@ -116,8 +116,8 @@ public sealed class WindowOptimizerTests
 
     /// <summary>
     /// <see cref="WindowOptimizer.OptimizeSites"/> on redhat's original, the sites being
-    /// its diff against the bundled solution: the site's own window (pad 0) finds the
-    /// shortcut, it is spliced and reported at once, and the new diff has no sites left.
+    /// its diff against the bundled solution: the shorter site's own window (pad 0) finds
+    /// its shortcut, it is spliced and reported at once. The other site is over the size limit.
     /// With a tiny node limit the same window hits the limit and its site is blocked.
     /// </summary>
     [TestMethod]

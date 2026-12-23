@@ -287,6 +287,7 @@ module per C# file. What `improve` / `ladder` (phase 4b) call:
 | `WindowOptimizer::new(Arc<Level>, Option<LevelReduction>)` | ctor | `None` = `LevelReduction::verified(level, moves)` per run (`compute` for `estimator`/`shortcut`) |
 | `optimize(&str, &WindowOptions) -> Result<OptimizeResult, WindowError>` | `Optimize` | rounds, parallel windows; `optimize_with(moves, window, stride, node_limit, progress)` = the positional overload |
 | `optimize_sites(&str, &WindowOptions, &SiteClimbOptions)` | `OptimizeSites` | `improve --deep`; `SiteClimbOptions::new(sites)` = C# defaults |
+| `optimize_own_length(&str, &WindowOptions, earlier)` | Rust only | `improve --own-length` (solver/docs/058); `earlier`: `KnownLength`s from a `--state` file. `WindowOptions::idle_limit` is for it alone |
 | `ladder(moves, &[i32] starts, window, grow, max_window, &WindowOptions, Option<LadderDoneFn>, store_pruned)` | `Ladder` | `Vec<LadderStart { start, fresh, incremental: Vec<LadderRung> }>` |
 | `spread_order(count, seeds)`, `estimator(Option<&WindowOptions>)`, `shortcut(from, to, limit, options, node_limit)` | internal | the last two `#[doc(hidden)]` (tests) |
 | `WindowOptions` | same | pub fields, `Default` = C# defaults, struct update for `with`; durations are `Option<Duration>`, `window_memory_limit: Option<i64>` |
@@ -321,6 +322,7 @@ the dropped features. One module per command in `crates/ffsolve/src/commands/`.
 | `solve <level> --layers [--bound N]` | Rust only: `layer_search` instead of A* (solver/docs/050). The default bound is one move less than the known solution; "no solution" then proves that one shortest and records it. Method `layers`; a stopped run is not recorded. `--table GB --forget`: a full table drops its oldest states (solver/docs/053). briefcase goes to `tutorial::solve`, and only this way (solver/docs/052) |
 | `solve <level> --corridor` | Rust only: A* on the level narrowed to a corridor around the best known solution (`--margin N`, `--corridor-from FILE.lua`, `--corridor-json PATH`; ff-search `corridor`, solver/docs/044). Never recorded; the answer is replayed on the original; no optimality claim for the level |
 | `improve <level>`, `improve <level> --deep` | window-results.csv rows exactly when C# writes them (plain: one per size unless `--no-window-record`, `--symbols`, `--atomic`; deep: one stride-0 row unless `--no-window-record`/`--no-record`); never ff1-results.csv. `--state` files and window ids are identical, so either tool resumes the other's |
+| `improve <level> --own-length` | Rust only (solver/docs/058), with `--idle N`. Writes and reads the same `--state` files; no window-results.csv rows |
 | `ladder <level>` | `--log` CSV as C# |
 | `smooth <level> \| --all` | `--write` writes legacy/solution (and solver/solutions where it holds the level), same `.lua` bytes |
 | `trace <level>` | byte-identical JSON lines; random walks use `dotnet_random::DotNetRandom` (.NET's seeded `System.Random`, `Net5CompatSeedImpl`) |

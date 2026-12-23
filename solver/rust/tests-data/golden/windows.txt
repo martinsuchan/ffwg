@@ -5704,25 +5704,25 @@ case;redhat-provider
 w;1;218;249;Shortcut;27;256137;423248;6456016176550E86
 result;283;256137;2;1;1;False;483C62F2ED701598
 case;redhat-sites
-log;--- plan ): 1 site(s) -> 1 group(s): 1 running, 0 waiting, 0 blocked, 0 too long, 0 done: [220..247] 27 (pad 0, running)
-job;1;220;247;220;247;0;1;1;1
+log;--- plan ): 2 site(s) -> 2 group(s): 1 running, 0 waiting, 0 blocked, 1 too long, 0 done: [220..247] 27 (pad 0, running)
+job;1;220;247;220;247;0;1;2;2
 w;1;220;247;Shortcut;23;51840;87694;14C890EE69BCA94B
-log;--- plan ): 1 site(s) -> 1 group(s): 1 running, 0 waiting, 0 blocked, 0 too long, 0 done: [231..237] 6 (pad 0, running)
-job;2;231;237;231;237;0;1;1;1
+log;--- plan ): 2 site(s) -> 2 group(s): 1 running, 0 waiting, 0 blocked, 1 too long, 0 done: [231..237] 6 (pad 0, running)
+job;2;231;237;231;237;0;1;2;2
 w;2;231;237;NoShortcut;6;20;20;9E577B5F7E32F255
-job;3;229;239;231;237;2;1;1;1
+job;3;229;239;231;237;2;1;2;2
 w;3;229;239;NoShortcut;10;82;82;55985553870BC1CC
-job;4;227;241;231;237;4;1;1;1
+job;4;227;241;231;237;4;1;2;2
 w;4;227;241;NoShortcut;14;1315;1315;8F2D4C8BB5671674
-job;5;225;243;231;237;6;1;1;1
+job;5;225;243;231;237;6;1;2;2
 w;5;225;243;NoShortcut;18;11183;11183;51DED402DF0D4D49
-job;6;223;245;231;237;8;1;1;1
+job;6;223;245;231;237;8;1;2;2
 w;6;223;245;NoShortcut;22;30809;30809;ED8495475E2AC703
-job;7;221;247;231;237;10;1;1;1
+job;7;221;247;231;237;10;1;2;2
 w;7;221;247;NoShortcut;26;68656;68656;357148451249E20E
-job;8;219;249;231;237;12;1;1;1
+job;8;219;249;231;237;12;1;2;2
 w;8;219;249;NoShortcut;30;241964;241964;E0B90DF940B58AF9
-log;--- nothing left to search ): 0 group(s) blocked by a window that hit a limit, 1 over the size limit, 0 covering the whole solution
+log;--- nothing left to search ): 0 group(s) blocked by a window that hit a limit, 2 over the size limit, 0 covering the whole solution
 result;283;405869;2;8;1;False;483C62F2ED701598
 case;linux-ladder-False
 rung;0;f;10;NoShortcut;10;-;0;0;0;0

@@ -108,15 +108,15 @@ public sealed class SolutionDiffTests
         Assert.HasCount(sites.Count, SolutionDiff.Sites(lvl, current, reference));
     }
 
-    /// <summary>redhat's shortcut is one replaced stretch, four moves shorter.</summary>
+    /// <summary>redhat's shortcuts are two replaced stretches, each four moves shorter.</summary>
     [TestMethod]
-    public void Redhat_IsOneSite_FourShorter()
+    public void Redhat_IsTwoSites_FourShorterEach()
     {
         Corpus c = TestCorpus.Instance;
         Assert.IsTrue(c.TryReadSolution("redhat", out string current));
         IReadOnlyList<DiffSite> sites = SolutionDiff.Diff(c.LoadLevel("redhat"), current, TestCorpus.Solution("redhat"));
-        Assert.HasCount(1, sites);
-        Assert.AreEqual(-4, sites[0].LengthDelta);
+        Assert.HasCount(2, sites);
+        Assert.IsTrue(sites.All(s => s.LengthDelta == -4), "each four moves shorter");
     }
 
     /// <summary>map's solution ends with identical items traded places; merged twins still match the end.</summary>

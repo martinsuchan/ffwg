@@ -105,8 +105,8 @@ export default async function ({ page, baseURL }) {
     assert(r.delta < 0 && r.diffs > 0, `${r.lv}: delta ${r.delta}, ${r.diffs} diffs`);
   }
   const by = Object.fromEntries(real.out.map((r) => [r.lv, r]));
-  // redhat: the window optimiser's two overlapping shortcuts are one stretch, -4.
-  if (by.redhat) assert(by.redhat.diffs === 1 && by.redhat.delta === -4 && by.redhat.open === 0, `redhat: ${JSON.stringify(by.redhat)}`);
+  // redhat: the window optimiser's shortcuts are two stretches, -4 each.
+  if (by.redhat) assert(by.redhat.diffs === 2 && by.redhat.delta === -8 && by.redhat.open === 0, `redhat: ${JSON.stringify(by.redhat)}`);
   // map: its shortened solution leaves two twin items swapped - they must still
   // line up (twins compare as a set), so no difference stays open to the end.
   // (Swapped twins used to drop it to ~22 %; at 2001 vs 2127 it is ~69 %.)
@@ -135,7 +135,7 @@ export default async function ({ page, baseURL }) {
     const d = s.compare.diffs[0];
     return { diffs: s.compare.diffs.length, a0: d.a0, b0: d.b0, a: s.paneA.moveIndex, b: s.paneB.moveIndex, lenA: s.paneA.length, lenB: s.paneB.length };
   });
-  assert(opened.diffs === 1 && opened.lenA === 287 && opened.lenB === 283, `opened: ${JSON.stringify(opened)}`);
+  assert(opened.diffs === 2 && opened.lenA === 287 && opened.lenB === 279, `opened: ${JSON.stringify(opened)}`);
   // It starts a few moves before the difference, both rooms in the same state.
   assert(opened.a === opened.b && opened.a >= opened.a0 - 5 && opened.a <= opened.a0, `start: ${JSON.stringify(opened)}`);
 

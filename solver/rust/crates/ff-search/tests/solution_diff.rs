@@ -30,7 +30,7 @@ fn main() {
         }));
     }
 
-    trials.push(case("SolutionDiffTests::Redhat_IsOneSite_FourShorter", redhat_is_one_site_four_shorter));
+    trials.push(case("SolutionDiffTests::Redhat_IsTwoSites_FourShorterEach", redhat_is_two_sites_four_shorter_each));
     trials.push(case("SolutionDiffTests::Map_HasNoOpenSite", map_has_no_open_site));
     run(trials);
 }
@@ -145,12 +145,11 @@ fn improved_solution_against_the_original(name: &str) {
     assert_eq!(sites.len(), SolutionDiff::sites(&lvl, &current, &reference).unwrap().len());
 }
 
-/// redhat's shortcut is one replaced stretch, four moves shorter.
-fn redhat_is_one_site_four_shorter() {
+/// redhat's shortcuts are two replaced stretches, each four moves shorter.
+fn redhat_is_two_sites_four_shorter_each() {
     let current = corpus().try_read_solution("redhat").unwrap();
     let sites = SolutionDiff::diff(&level("redhat"), &current, &original("redhat")).unwrap();
-    assert_eq!(1, sites.len());
-    assert_eq!(-4, sites[0].length_delta());
+    assert_eq!(vec![-4, -4], sites.iter().map(|s| s.length_delta()).collect::<Vec<_>>());
 }
 
 /// map's solution ends with identical items traded places; merged twins still match the end.

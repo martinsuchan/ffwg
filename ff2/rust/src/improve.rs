@@ -86,6 +86,9 @@ const WINDOWS_VERSION: u64 = 3;
 /// the hash of all states (`Path::span`); 0 otherwise.
 type Far = (u64, u32, u64);
 
+/// A stretch of the path: its first and last state and its length.
+type Stretch = (u64, u64, usize);
+
 #[derive(Clone)]
 pub struct Path {
     pub moves: Vec<Move>,
@@ -136,6 +139,9 @@ impl Path {
 
 const SPAN_BASE: u64 = 0x9e37_79b9_7f4a_7c15;
 
+/// See `Improver::straighten`.
+const FULL_IN_A_ROW: usize = 3;
+
 struct Gain {
     from: usize,
     to: usize,
@@ -171,6 +177,11 @@ pub struct Improver<'a> {
     proven: HashMap<(Mode, u64), Vec<Far>>,
     /// Windows where a search took all the states it was given, and the most it was given.
     stopped: HashMap<(Mode, u64, Far), usize>,
+    /// Where `straighten` found nothing: the first and last state and the length, with the most
+    /// states given, and whether all were taken. Strictly it depends on the rest of the path too,
+    /// but a room where nothing is found any more would be searched the same way again and again.
+    /// For the same reason it is not kept in the file: the next run tries everything once more.
+    no_detour: HashMap<Stretch, (usize, bool)>,
     /// Usual length of a window that can be searched, by mode and budget.
     usual: HashMap<(Mode, usize), usize>,
     seed: u64,
@@ -194,6 +205,7 @@ impl<'a> Improver<'a> {
             patience: None,
             proven: HashMap::new(),
             stopped: HashMap::new(),
+            no_detour: HashMap::new(),
             usual: HashMap::new(),
             seed: 1,
             file: None,
@@ -597,7 +609,7 @@ impl<'a> Improver<'a> {
                 let to = (from + len).min(n);
                 let known = reach[from].max(proven.last().copied().unwrap_or(0));
                 if to <= known {
-                    if known == n || known + 1 >= from + too_long {
+                    if known == n || known + 1 >= from.saturating_add(too_long) {
                         break;
                     }
                     // Try a window well beyond the known ones.
@@ -714,6 +726,7 @@ impl<'a> Improver<'a> {
 
     /// Looks for ways of at most `most` moves from state `from` after which the critters stand as
     /// in state `to` and the rest of the path still works. The items may end up elsewhere.
+    /// Without one, says whether the search took all the states it was given.
     fn rejoin(
         &self,
         path: &Path,
@@ -722,7 +735,7 @@ impl<'a> Improver<'a> {
         budget: usize,
         seed: u64,
         avoid: Option<&[u8]>,
-    ) -> Option<Vec<Move>> {
+    ) -> Result<Vec<Move>, bool> {
         let (start, goal) = (&path.states[from], &path.states[to]);
         let room = Mutex::new(Room::new(self.rules));
         let tries = AtomicUsize::new(0);
@@ -732,7 +745,7 @@ impl<'a> Improver<'a> {
                     .is_some_and(|left| !self.all_stars || left == 0)
         };
         if self.codec.critters(start) == self.codec.critters(goal) && works(start) {
-            return Some(Vec::new());
+            return Ok(Vec::new());
         }
         let estimate = self
             .with_fields(|fields| Estimate::critters_toward(self.rules, self.codec, fields, goal));
@@ -753,8 +766,9 @@ impl<'a> Improver<'a> {
             .run(start, &options)
             .end
         {
-            End::Found(moves) => Some(moves),
-            _ => None,
+            End::Found(moves) => Ok(moves),
+            End::Stopped(why) => Err(why == "states"),
+            End::Exhausted => Err(false),
         }
     }
 
@@ -849,27 +863,55 @@ impl<'a> Improver<'a> {
     }
 
     /// Tries to leave out detours all along the path: pushes nobody needs later, and the like.
+    /// Once `FULL_IN_A_ROW` searches from a place took all their states, the longer ways from
+    /// there are left alone: they cost most of the time and hardly ever bring anything. Nor is
+    /// a stretch searched again that held nothing before, unless with more states.
     pub fn straighten(&mut self, path: &Path, budget: usize) -> Option<Path> {
         let n = path.len();
         let step = (n / 400).max(1);
         let first = self.random(step);
         let shortest = 2 + self.random(3);
         let starts: Vec<usize> = (first..n - 1).step_by(step).collect();
-        let one = |&from: &usize| -> Option<Gain> {
+        let one = |&from: &usize| -> (Option<Gain>, Vec<(Stretch, bool)>) {
             let mut best: Option<Gain> = None;
+            let mut nothing = Vec::new();
             let mut len = shortest;
-            while from + len < n && !self.late() {
+            let mut full_in_a_row = 0;
+            while from + len < n && full_in_a_row < FULL_IN_A_ROW && !self.late() {
                 let to = from + len;
-                if let Some(moves) = self.rejoin(path, (from, to), len - 1, budget, 0, None)
-                    && best.as_ref().is_none_or(|b| b.saved() < len - moves.len())
-                {
-                    best = Some(Gain { from, to, moves });
+                let stretch = (path.keys[from], path.keys[to], len);
+                let found = match self.no_detour.get(&stretch) {
+                    Some(&(most, full)) if most >= budget => Err(full),
+                    _ => {
+                        let found = self.rejoin(path, (from, to), len - 1, budget, 0, None);
+                        if let Err(full) = found {
+                            nothing.push((stretch, full));
+                        }
+                        found
+                    }
+                };
+                match found {
+                    Ok(moves) => {
+                        full_in_a_row = 0;
+                        if best.as_ref().is_none_or(|b| b.saved() < len - moves.len()) {
+                            best = Some(Gain { from, to, moves });
+                        }
+                    }
+                    Err(true) => full_in_a_row += 1,
+                    Err(false) => {}
                 }
                 len += len.div_ceil(4);
             }
-            best
+            (best, nothing)
         };
-        let mut gains: Vec<Gain> = starts.par_iter().with_max_len(1).filter_map(one).collect();
+        let results: Vec<_> = starts.par_iter().with_max_len(1).map(one).collect();
+        let mut gains = Vec::new();
+        for (gain, nothing) in results {
+            gains.extend(gain);
+            for (stretch, full) in nothing {
+                self.no_detour.insert(stretch, (budget, full));
+            }
+        }
         gains.sort_by_key(|g| std::cmp::Reverse(g.saved()));
         self.take_all(path, gains)
     }
@@ -991,7 +1033,9 @@ impl<'a> Improver<'a> {
             at = to + self.random(20);
         }
         let one = |&(from, to, seed): &(usize, usize, u64)| -> Option<Gain> {
-            let moves = self.rejoin(path, (from, to), to - from, budget, seed, None)?;
+            let moves = self
+                .rejoin(path, (from, to), to - from, budget, seed, None)
+                .ok()?;
             (moves != path.moves[from..to]).then_some(Gain { from, to, moves })
         };
         let others: Vec<Gain> = windows.par_iter().with_max_len(1).filter_map(one).collect();
@@ -1030,7 +1074,7 @@ impl<'a> Improver<'a> {
                 return None;
             }
             let most = to - from + 8;
-            let moves = self.rejoin(path, (from, to), most, budget, seed, Some(&avoid))?;
+            let moves = (self.rejoin(path, (from, to), most, budget, seed, Some(&avoid))).ok()?;
             Some(Gain { from, to, moves })
         };
         let mut found: Vec<Gain> = (places.par_iter().with_max_len(1))
@@ -1259,4 +1303,97 @@ fn best_together(mut gains: Vec<Gain>, n: usize) -> Vec<Gain> {
         .rev()
         .map(|g| out[g].take().unwrap())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::load_all;
+    use crate::store;
+
+    /// The stored solution of a small room, a shortest one.
+    fn with_room(f: impl FnOnce(Improver, Path)) {
+        let Some(level) = load_all().into_iter().find(|l| l.name == "CrabTutorial1") else {
+            return;
+        };
+        let moves = store::read(&store::folder(), &level).unwrap().moves;
+        let rules = Rules::new(std::sync::Arc::new(level)).unwrap();
+        let codec = Codec::new(&rules).unwrap();
+        let improver = Improver::new(&rules, &codec, true);
+        let path = improver.path(&moves).unwrap();
+        f(improver, path);
+    }
+
+    /// The path with two more steps somewhere that change nothing for the rest.
+    /// Not by `path`, which leaves them out itself.
+    fn with_detour(improver: &Improver, path: &Path) -> Path {
+        let steps = (0..improver.rules.critters as u8).flat_map(|c| Dir::ALL.map(|d| (c, d)));
+        let pairs: Vec<_> = (steps.clone())
+            .flat_map(|a| steps.clone().map(move |b| [a, b]))
+            .collect();
+        (0..path.len())
+            .flat_map(|at| pairs.iter().map(move |pair| (at, *pair)))
+            .find_map(|(at, pair)| {
+                let mut moves = path.moves.clone();
+                moves.splice(at..at, pair);
+                (improver.replay(&moves).ok()).filter(|p| p.len() == path.len() + 2)
+            })
+            .expect("two steps too many")
+    }
+
+    /// `straighten` leaves out a detour, but does not look again where it found nothing with as
+    /// many states.
+    #[test]
+    fn straighten_remembers_where_nothing_was() {
+        with_room(|mut improver, shortest| {
+            let path = with_detour(&improver, &shortest);
+            // The seed says how long the stretches are.
+            let seed = improver.seed;
+            let found = improver.straighten(&path, 1000).unwrap();
+            assert_eq!(found.len(), shortest.len());
+            assert!(!improver.no_detour.is_empty());
+
+            for from in 0..path.len() {
+                for to in from + 1..=path.len() {
+                    let stretch = (path.keys[from], path.keys[to], to - from);
+                    improver.no_detour.insert(stretch, (1000, false));
+                }
+            }
+            improver.seed = seed;
+            assert!(improver.straighten(&path, 1000).is_none());
+            improver.seed = seed;
+            assert!(improver.straighten(&path, 1001).is_some());
+        });
+    }
+
+    /// Where searches take all their states, longer stretches from there are not tried.
+    #[test]
+    fn straighten_stops_where_searches_are_too_large() {
+        with_room(|mut improver, path| {
+            assert!(improver.straighten(&path, 2).is_none());
+            let mut full: HashMap<u64, usize> = HashMap::new();
+            for (stretch, _) in improver.no_detour.iter().filter(|(_, (_, full))| *full) {
+                *full.entry(stretch.0).or_default() += 1;
+            }
+            assert_eq!(full.values().max(), Some(&FULL_IN_A_ROW));
+        });
+    }
+
+    /// Windows from a start go on beyond those known to hold nothing, not only from the first.
+    #[test]
+    fn windows_grow_beyond_the_known_ones() {
+        with_room(|mut improver, path| {
+            let (from, len) = (8, 16);
+            for from in 0..=from {
+                let far = path.far(from, from + len, FULL);
+                improver.note_proven(FULL, path.keys[from], far);
+            }
+            improver.usual.insert((FULL, 100_000), len);
+            assert!(improver.pass(&path, FULL, 100_000, false).is_none());
+            let longest = improver.proven[&(FULL, path.keys[from])]
+                .iter()
+                .map(|f| f.1);
+            assert!(longest.max() > Some(len as u32));
+        });
+    }
 }

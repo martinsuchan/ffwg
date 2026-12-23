@@ -367,6 +367,8 @@ Without `--moves` it starts from `legacy/solution/`, which holds the best soluti
 | `--no-skip-reversals` | off | also simulate moves that undo a fast move |
 | `--grow N`, `--max-window N` | off | after a full round at one size, grow the window by N and go again; stops after the first size at which a window hits a per-window limit, or at `--max-window`. The stride then defaults to N. That loses nothing: a window of the last size, starting anywhere, lies inside one of this size starting on the stride, and a window finds every shortcut inside it. In general a stride s at window W covers every stretch of up to W - s + 1 moves |
 | `--grow-per-start` | off | with `--grow`: a window that hits a per-window limit blocks only its own start room, not the whole run. Larger windows from that room are skipped (logged as `blocked`); the others go on growing until every window of a size is blocked, or `--max-window`/`--seconds` ([docs/030](docs/030-2026-11-22-incremental-windows.md)) |
+| `--own-length` | off | Rust only: each start finds the length of its window by itself, on a budget of nodes that grows from 20,000 up to `--nodes`; see [below](#improve---own-length--each-window-as-long-as-it-can-be) |
+| `--idle N` | off | with `--own-length`: go on until N s bring no shorter solution. `--seconds`, if given, stays the latest end |
 | `--symbols S` | all | only windows whose moves use just these symbols, searched with only these moves. For windoze, where the level script lets one couple move at a time: `udlrUDLR` searches the normal fish's parts and skips the bonus window's part and every window across a hand-over ([docs/034](docs/034-2026-12-03-windoze-bonus.md)). Use its own `--state` file: its barren windows are barren only under the restriction. Not with `--deep`; no window-results.csv rows |
 | `--atomic S --atomic-touch P:T` | off | the solution's one stretch of moves in `S` is played as one move (written `#`): windows may span it and move it, and it may start only where fish model `P`'s blocked push leaves `P` and model `T` touched. For windoze: `--atomic wxyzWXYZ --atomic-touch 11:4` (with `--symbols udlrUDLR`) searches windows across the hand-over, the bonus part kept whole ([docs/035](docs/035-2026-12-03-atomic-hand-over.md)). Window indices in the logs are in that shorter string. Not with `--deep`; no window-results.csv rows |
 | `--window-seconds N`, `--window-memory GB` | none | per-window limits, like `--nodes`: a window that reaches one gives up and reports how far it got. `--nodes 0` drops the node limit. The memory is the worker's state table and queue |
@@ -387,6 +389,27 @@ ffsolve improve hole --window 24 --stride 2
 ```
 
 **No time limit** — it runs to fixpoint, which can take hours on a long level.
+
+### `improve --own-length` — each window as long as it can be
+
+```
+ffsolve-rs improve <level> --own-length [options]
+```
+
+The other rounds use one window size for the whole solution, so a stretch that is cheap to search never gets
+longer windows than the dearest one. Here each start begins at the usual length, grows by a quarter after a window
+that holds nothing, and shrinks after one that takes too many nodes. The gains that save most together are
+spliced in. When a pass finds none, the nodes per window grow 2.5 times, up to `--nodes`. It ends when a pass at
+that limit finds nothing, or when one window rules out the whole solution, which is then a shortest one
+([`docs/058`](docs/058-2026-12-23-windows-of-their-own-length.md)).
+
+- `--state` works as for the other rounds, and the same file serves both.
+- It does not combine with `--window`, `--stride`, `--grow`, `--max-window`, `--order`, `--symbols`, `--atomic` or
+  `--deep`, and adds no rows to `docs/window-results.csv`.
+
+```
+ffsolve-rs improve map --own-length --idle 600 --nodes 0 --window-memory 2 --state map.state --out map.lua
+```
 
 ### `improve --deep` — big windows only where shortcuts were found
 

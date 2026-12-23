@@ -215,6 +215,14 @@ IMPROVE
                            windows at 1/(t+1), 2/(t+1)... of it, then
                            always the middle of the widest stretch
                            not yet searched
+            [--own-length] each start finds the length of its window by
+                           itself: longer after a window that holds
+                           nothing, shorter after one that takes too many
+                           nodes. The nodes per window grow from 20,000 up
+                           to --nodes. Not with --window, --stride, --grow,
+                           --deep, --symbols or --atomic (docs/058)
+            [--idle N]     with --own-length: go on until N s bring no
+                           shorter solution
             [--heuristic full|walls|manhattan] (full)  the window
                            bound: the fish's distance around the walls
                            and the items' pushes still needed (full),

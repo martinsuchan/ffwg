@@ -17,6 +17,8 @@ One file per milestone, `NNN-YYYY-MM-DD-slug.md`, numbered in the order of the w
 - [013](013-2026-12-22-solutions-from-video.md): Solutions read off videos
 - [014](014-2026-12-22-improve-until-idle.md): `improve --idle`: on until nothing more is found; 26 rooms shorter
 - [015](015-2026-12-22-smooth.md): `smooth`: the stored solutions in an order that is easier to follow
+- [016](016-2026-12-23-improve-skips-what-failed.md): `improve` leaves alone what failed before: the same gains in 45 to 75 % of the time; 13 rooms shorter by 407 moves
+- [017](017-2026-12-23-two-more-by-layers.md): Black Powder proven, Veterans of the Great War in 298 moves instead of 311 and proven; higher bounds for ten more rooms; `prove-ff2.ps1`
 
 Kept up to date:
 

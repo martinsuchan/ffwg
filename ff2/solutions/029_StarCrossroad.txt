@@ -1,8 +1,8 @@
 room: 29 Black Powder (StarCrossroad)
 moves: 177
 stars: 4 of 4
-at least: 101
-search: 394499737 expanded, 472804377 stored, 60.0 s, 10503774419 bytes, growth 1.1256
+at least: 177 (proven: no shorter solution with all stars)
+search: 12825293771 expanded, 12825293771 stored, 1685.1 s, 19100688936 bytes, growth 1.0367, by layers
 
 1LUUU 0UUL 1L 0LLLLLLLL 1ULRRRR 0LULLRRDDRURRRRDD 1LLULLLLLLDRR 0RDDDDDDDL 1RRRRRDDDDDDDLLL
 0LLRDLD 1DDLL 0LLLLUUUL 1DLLLURRR 0RDDDRRRR 1RRRRRRRRDD

@@ -46,6 +46,8 @@ python ..\tools\render_results.py                   # ff2-results.csv, ff2-resul
 
 For long searches `scripts\build-ff2.ps1 -Pgo` builds `target\pgo\ff2solve.exe`, which is quicker by about
 15 % by layers and 4 % by A*.
+`scripts\prove-ff2.ps1` runs such searches, by layers or A*, one after another in a window of its own, until about 1 GB
+of memory is free, and can be stopped and started again.
 
 Rooms are given by name, number or range. `solve` and `improve` store what they find in
 `solutions/` if it is better than what is there. Run `ff2solve` without arguments for all options.

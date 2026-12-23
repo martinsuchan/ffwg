@@ -19,8 +19,8 @@ use ff_search::site_scheduler::SiteJob;
 use ff_search::solution_diff::SolutionDiff;
 use ff_search::tutorial::Tutorial;
 use ff_search::window_optimizer::{
-    AtomicBlock, ContainsBlockedFn, KnownBarrenFn, OptimizeResult, SiteClimbOptions, SitesFn, StartedFn, TextFn,
-    WindowDoneFn, WindowHeuristic, WindowOptimizer, WindowOptions, WindowOrder, WindowOutcome, WindowReport,
+    AtomicBlock, ContainsBlockedFn, KnownBarrenFn, KnownLength, OptimizeResult, SiteClimbOptions, SitesFn, StartedFn,
+    TextFn, WindowDoneFn, WindowHeuristic, WindowOptimizer, WindowOptions, WindowOrder, WindowOutcome, WindowReport,
 };
 
 use crate::cli::{
@@ -63,6 +63,8 @@ struct Run {
     size: AtomicI32,
     name: String,
     deep: bool,
+    /// `--own-length`: windows of any length, each on a budget of its own.
+    own_length: bool,
     per_start: bool,
     quiet: bool,
     grow: i32,
@@ -174,7 +176,7 @@ impl Run {
             let line = format!(
                 "{};{};{};{};{};{};{outcome};{};{};{};{}{NEWLINE}",
                 self.name,
-                if self.deep { r.length() } else { size },
+                if self.deep || self.own_length { r.length() } else { size },
                 r.pass,
                 r.start,
                 r.end,
@@ -199,7 +201,12 @@ impl Run {
                 bound: r.bound,
                 length: r.length(),
                 nodes: r.nodes,
-                node_limit: self.node_limit,
+                // With --own-length a window stopped by its budget used all of it.
+                node_limit: if self.own_length && r.outcome == WindowOutcome::NodeLimit {
+                    r.nodes
+                } else {
+                    self.node_limit
+                },
                 window_seconds: self.window_seconds,
                 window_bytes: self.window_bytes,
                 heuristic: self.heuristic_text.clone(),
@@ -224,6 +231,18 @@ fn open_append(path: &str, header: &str) -> std::io::Result<File> {
     Ok(file)
 }
 
+/// What `--own-length` can skip of a window in the state file, or `None`: another
+/// limit or bound than now may get further.
+fn known_length(k: &KnownWindow, window_seconds: i32, window_bytes: i64, heuristic: &str) -> Option<KnownLength> {
+    let spent = match k.outcome.as_str() {
+        "none" => None,
+        "node-limit" if k.heuristic == heuristic => Some(k.node_limit),
+        "memory-limit" | "window-time" if k.covers(i64::MAX, window_seconds, window_bytes, heuristic) => Some(i64::MAX),
+        _ => return None,
+    };
+    Some(KnownLength { id: k.id.clone(), spent })
+}
+
 fn solves(level: &Arc<Level>, moves: &str) -> bool {
     Room::new(Arc::clone(level)).is_ok_and(|mut room| SolutionValidator::validate(&mut room, moves).solved)
 }
@@ -244,6 +263,33 @@ pub(crate) fn improve(corpus: &Corpus, args: &[String]) -> CommandResult {
     // already differs from the game's original, as big as memory allows: by
     // default 2 threads, no node limit, and the memory left free split between them.
     let deep = has_flag(args, "--deep");
+
+    // --own-length (solver/docs/058): every start finds the length of its window
+    // by itself, on a budget of nodes that grows up to --nodes.
+    let own_length = has_flag(args, "--own-length");
+    if own_length {
+        let other = ["--deep", "--grow-per-start"].into_iter().find(|f| has_flag(args, f)).or_else(|| {
+            ["--window", "--stride", "--grow", "--max-window", "--order", "--symbols", "--atomic", "--atomic-touch"]
+                .into_iter()
+                .find(|o| take_option(args, o).is_some())
+        });
+        if let Some(other) = other {
+            errln!("--own-length does not combine with {other}");
+            return Ok(2);
+        }
+    }
+
+    let idle = match take_option(args, "--idle") {
+        None => 0,
+        Some(text) => match parse_int(text) {
+            Some(s) if s > 0 && own_length => s,
+            _ => {
+                errln!("--idle takes a number of seconds, and only with --own-length");
+                return Ok(2);
+            }
+        },
+    };
+
     let window = take_option(args, "--window").and_then(parse_int).unwrap_or(16);
     let stride_text = take_option(args, "--stride");
     let node_limit = match take_option(args, "--nodes").and_then(parse_long) {
@@ -296,7 +342,7 @@ pub(crate) fn improve(corpus: &Corpus, args: &[String]) -> CommandResult {
     let resume = has_flag(args, "--resume");
     // A deep run covers only parts of the solution; window-results.csv's columns
     // assume a round covers all of it. The window log holds every deep window.
-    let mut record_windows = !deep && !has_flag(args, "--no-window-record");
+    let mut record_windows = !deep && !own_length && !has_flag(args, "--no-window-record");
     let quiet = has_flag(args, "--quiet");
     let per_start = !deep && grow > 0 && has_flag(args, "--grow-per-start");
     // --symbols: windows only where these fish alone move, searched with only
@@ -504,6 +550,17 @@ pub(crate) fn improve(corpus: &Corpus, args: &[String]) -> CommandResult {
             if skip_reversals { "" } else { ", no reversal skip" },
             if manual_sites.is_some() { "from --sites".to_string() } else { format!("against {reference_source}") }
         );
+    } else if own_length {
+        outln!(
+            "{name}: {length} moves (from {source}), windows of their own length, {heuristic_text} bound, {threads} thread(s), {}{}{} per window{}{}{}{}",
+            if node_limit < i64::MAX { format!("up to {} nodes", n0(node_limit)) } else { "no node limit".to_string() },
+            if window_seconds > 0 { format!(", {window_seconds} s") } else { String::new() },
+            if window_bytes < i64::MAX { format!(", {gb_text} GB") } else { String::new() },
+            if idle > 0 { format!(", until {idle} s bring nothing more") } else { String::new() },
+            if seconds > 0 { format!(", {seconds} s in all") } else { String::new() },
+            if merge_identical { "" } else { ", identical items kept apart" },
+            if skip_reversals { "" } else { ", no reversal skip" }
+        );
     } else {
         let order_name = match order {
             WindowOrder::Spread => "spread",
@@ -584,6 +641,7 @@ pub(crate) fn improve(corpus: &Corpus, args: &[String]) -> CommandResult {
         size: AtomicI32::new(window),
         name: name.clone(),
         deep,
+        own_length,
         per_start,
         quiet,
         grow,
@@ -734,6 +792,38 @@ pub(crate) fn improve(corpus: &Corpus, args: &[String]) -> CommandResult {
                 errln!("warning: {warning}");
             }
         }
+    } else if own_length {
+        // Taken out first: the callbacks lock the book.
+        let earlier: Vec<KnownLength> = {
+            let book = run.book.lock().unwrap();
+            book.known.values().filter_map(|k| known_length(k, window_seconds, window_bytes, &heuristic_text)).collect()
+        };
+        let result = optimizer.optimize_own_length(
+            &moves,
+            &WindowOptions {
+                node_limit,
+                threads,
+                heuristic,
+                time_limit: if seconds > 0 { Some(Duration::from_secs(seconds as u64)) } else { None },
+                idle_limit: if idle > 0 { Some(Duration::from_secs(idle as u64)) } else { None },
+                window_time_limit,
+                window_memory_limit,
+                merge_identical_items: merge_identical,
+                skip_reversals,
+                progress: progress.clone(),
+                improved: Some(Arc::clone(&improved)),
+                window_done: Some(Arc::clone(&window_done)),
+                ..WindowOptions::default()
+            },
+            earlier,
+        )?;
+
+        moves = result.moves.clone();
+        total_nodes += result.nodes_explored;
+        total_searched += result.windows_searched;
+        total_improved += result.windows_improved;
+        total_passes += result.passes;
+        timed_out = result.timed_out;
     } else {
         loop {
             let remaining = if seconds > 0 {
@@ -872,7 +962,13 @@ pub(crate) fn improve(corpus: &Corpus, args: &[String]) -> CommandResult {
         n0(total_searched as i64),
         n0(total_nodes),
         fixed(elapsed.as_secs_f64(), 1),
-        if timed_out { " - time limit reached" } else { "" },
+        match timed_out {
+            true if idle > 0 && (seconds <= 0 || elapsed.as_secs_f64() < seconds as f64) => {
+                format!(" - nothing more in {idle} s")
+            }
+            true => " - time limit reached".to_string(),
+            false => String::new(),
+        },
         if deep || grow == 0 {
             String::new()
         } else {
