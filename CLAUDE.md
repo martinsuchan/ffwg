@@ -50,6 +50,7 @@ scripts\compare-solvers.ps1    # solver: interleaved C# vs Rust benchmark
 scripts\export-levels.ps1      # regenerate solver/levels/*.json from legacy Lua (via web loader)
 scripts\test-transformer.ps1   # transformer: unit suite (-Full = every level vs the C# engine)
 scripts\play-agent.ps1 -Level <name>   # solver: a Claude Code agent plays a level via `ffgame` (-Agent none = prepare only)
+scripts\build-live-usb.ps1       # solver: live Linux with both solvers for a USB stick (-Test, -CopyTo D; solver/docs/060)
 scripts\new-doc.ps1 "<slug>"   # scaffold the next docs/NNN entry + add it to the docs/README.md index
 ```
 

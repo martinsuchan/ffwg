@@ -78,13 +78,15 @@ moves: 226
 stars: 0 of 0
 at least: 226 (proven: no shorter solution with all stars)
 search: 85795420 expanded, 85795420 stored, 12.9 s, 1572661686 bytes, growth 1.0584
+recorded: 2026-12-20
 
 0RRRDDL 1LLU ...
 ```
 
-`search` is what the exact search that showed the bound took; `growth` is how many times more
-states each further move cost near its end. The results table estimates from it what proving the
-rest would take. A search by layers ends the line with `, by layers`.
+`recorded` is the day the solution was first proven shortest, or else the day of the present bound.
+`search` is what the search behind the bound took; `growth` is how many times more states each further
+move cost near its end. The results table estimates from it what proving the rest would take. A search
+by layers ends the line with `, by layers`.
 
 `0RRRDDL 1LLU` means: critter 0 goes three times right, twice down and left, then critter 1 twice
 left and up. Critters are numbered by species (small fish, big fish, small crab, big crab, seahorse,

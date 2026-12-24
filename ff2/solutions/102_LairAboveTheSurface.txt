@@ -3,6 +3,7 @@ moves: 127
 stars: 2 of 2
 at least: 127 (proven: no shorter solution with all stars)
 search: 7412679829 expanded, 7412679829 stored, 2999.8 s, 15537359204 bytes, growth 1.0644, by layers
+recorded: 2026-12-22
 
 1LL 0LLL 2LLLLLLLLL 1RR 0RRRRRR 2L 0L 2RRR 0R 2L 0L 2RR 0RL 2L 1R 0L 2R 0L 2L 0LL 1L 0R 2LR 0L 1L
 0R 2L 0LR 2L 0LR 2L 0L 2R 0LL 1L 0RR 2LLLLL 1LLLLL 0LLLLLLL 1L 0R 1RRR 0RRR 2RR 0L 1LLL 0LL

@@ -21,8 +21,8 @@ else. See [`docs/`](docs) for this tree's log, and the repo-root `docs/` for the
 port's.
 
 **Status:** the physics port is verified (all 82 recorded reference solutions
-replay to *Solved*). 28 levels are solved to **proven** optimality (music and steel since
-docs/047; ufo, computer, labyrinth and hanoi since docs/050; elevator1, elk and cellar since docs/051; briefcase since docs/052; broom since docs/053); 15 have solutions shorter
+replay to *Solved*). 29 levels are solved to **proven** optimality (music and steel since
+docs/047; ufo, computer, labyrinth and hanoi since docs/050; elevator1, elk and cellar since docs/051; briefcase since docs/052; broom since docs/053; magnet since docs/059); 15 have solutions shorter
 than the archive's (Brian Raiter's *Fish Fillets Solution Archive*, kept in
 `legacy/solution/old/`). `ffsolve results` is the live scoreboard.
 

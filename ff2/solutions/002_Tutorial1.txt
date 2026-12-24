@@ -3,5 +3,6 @@ moves: 68
 stars: 0 of 0
 at least: 68 (proven: no shorter solution with all stars)
 search: 12346 expanded, 12346 stored, 0.0 s, 3231139 bytes, growth 1.0848
+recorded: 2026-12-20
 
 0RRRDDDD 1URRRRU 0RRRRRRR 1LLLLLUU 0LLLL 1RRRRRRRRDDDRRRRRUURRRR 0RRRRRRUUUUURRRR

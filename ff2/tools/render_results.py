@@ -13,6 +13,7 @@ the proof took, or, marked ~, what an exact search would need to reach that solu
 from the bound at the growth per move its search measured. Orders of magnitude, not schedules.
 """
 import csv, glob, json, math, os
+from datetime import date
 from html import escape
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -21,7 +22,7 @@ SPECIES = {"small_fish": "small fish", "big_fish": "big fish", "small_crab": "sm
            "big_crab": "big crab", "seahorse": "seahorse", "sea_turtle": "turtle", "snail": "snail"}
 COLUMNS = ["number", "chapter", "room", "best", "bundled", "width", "height",
            "items", "stars", "critters", *SPECIES.values(), "proven", "bound", "bound %",
-           "method", "expanded", "stored", "time", "memory", "status"]
+           "method", "expanded", "stored", "time", "memory", "status", "recorded"]
 PROVEN, EQUAL, BETTER, LONGER, PARTIAL, NONE = (
     "proven shortest", "equals the record", "better than the record", "longer than the record",
     "not all stars", "no solution")
@@ -49,6 +50,8 @@ def solution(level):
                     out["method"] = b
                 else:
                     out[a if a == "growth" else b] = float(b if a == "growth" else a)
+        elif key == "recorded":
+            out[key] = value
         elif key != "room":
             out[key] = int(value.split(" ")[0])
     return out
@@ -136,7 +139,8 @@ def row(level, hall):
             "method": s.get("method"),
             "expanded": int(s["expanded"]) if "expanded" in s else None,
             "stored": int(s["stored"]) if "stored" in s else None,
-            "time": time, "memory": mem}
+            "time": time, "memory": mem,
+            "recorded": s.get("recorded")}
 
 
 def workbook(rows):
@@ -155,6 +159,7 @@ def workbook(rows):
         for name in SPECIES.values():
             values[at[name]] = r[name] or None
         values[at["bound %"]] = r["bound %"] / 100 if r["bound %"] is not None else None
+        values[at["recorded"]] = date.fromisoformat(r["recorded"]) if r["recorded"] else None
         sheet.append(values)
     narrow = {"critters", *SPECIES.values()}
     # Top left, so the filter button in the bottom right corner covers no text.
@@ -182,6 +187,7 @@ def workbook(rows):
         line[at["bound %"]].number_format = "0.0%"
         for c in ("best", "bundled", "bound", "expanded", "stored"):
             line[at[c]].number_format = "#,##0"
+        line[at["recorded"]].number_format = "yyyy-mm-dd"
         for c in ("time", "memory"):
             line[at[c]].alignment = Alignment(horizontal="right")
             if r["proven"] == "yes" and r[c]:
@@ -190,7 +196,7 @@ def workbook(rows):
             line[at[c]].alignment = Alignment(horizontal="center")
     widths = {"number": 6, "chapter": 16, "room": 28, "best": 8, "bundled": 8, "width": 7, "height": 7, "items": 7, "stars": 6, "proven": 8, "bound": 8,
               "bound %": 8, "method": 8, "expanded": 13, "stored": 13, "time": 11, "memory": 10,
-              "status": 22}
+              "status": 22, "recorded": 12}
     for i, c in enumerate(COLUMNS, 1):
         sheet.column_dimensions[get_column_letter(i)].width = 3.6 if c in narrow else widths[c]
     sheet.row_dimensions[1].height = 84
@@ -224,6 +230,9 @@ def workbook(rows):
                          "solution known, carried from the bound at the growth per move the search "
                          "measured; orders of magnitude only. Blank: the search was too short to "
                          "measure its growth"),
+        ("recorded", "The day bundled was first proven shortest; where it is not proven, the day the "
+                     "present bound was reached. The days before 2026-12-24 were put together from "
+                     "logs (docs/018)"),
     ]:
         notes.append(line)
     for line in notes.iter_rows():

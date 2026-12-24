@@ -14,6 +14,9 @@ pub struct Record {
     pub at_least: u32,
     /// What the exact search that showed the bound took.
     pub effort: Option<Effort>,
+    /// The day the solution was proven shortest, or else the day of the present bound, as `today`
+    /// gives it. Another search that shows the same does not change it.
+    pub recorded: Option<String>,
 }
 
 /// The work of one exact search, as `search::Report` gives it. The line in the file ends with "by
@@ -108,6 +111,8 @@ pub fn read(dir: &Path, level: &Level) -> Result<Record, String> {
         let number = value.split(' ').next().and_then(|v| v.parse().ok());
         let number = || number.ok_or(bad(format!("no number in {line}")));
         match key {
+            "recorded" if is_day(value) => record.recorded = Some(value.to_string()),
+            "recorded" => return Err(bad(format!("no day in {line}"))),
             "stars" => record.stars = number()? as usize,
             "at least" => record.at_least = number()?,
             "search" => {
@@ -135,6 +140,9 @@ fn text(level: &Level, r: &Record) -> String {
     if let Some(e) = &r.effort {
         out += &format!("search: {}\n", e.text());
     }
+    if let Some(day) = &r.recorded {
+        out += &format!("recorded: {day}\n");
+    }
     out.push('\n');
     let mut line = 0;
     for part in solution::format(&r.moves).split(' ') {
@@ -154,8 +162,8 @@ fn text(level: &Level, r: &Record) -> String {
 
 /// Stores a solution if it is better than the one in the file, and a bound if it is higher,
 /// together with what the exact search that showed it took (kept for an equal bound only when
-/// none was known). The solution is checked by the literal rules first. Returns whether the file
-/// changed.
+/// none was known). A higher bound and a proof get today's date. The solution is checked by the
+/// literal rules first. Returns whether the file changed.
 pub fn record(
     dir: &Path,
     level: &Level,
@@ -198,6 +206,9 @@ pub fn record_by(
     {
         new.effort = effort;
     }
+    if new.at_least > old.at_least || new.proven(level) && !old.proven(level) {
+        new.recorded = Some(today());
+    }
     if new == old {
         return Ok(false);
     }
@@ -237,6 +248,7 @@ pub fn forget_bound(dir: &Path, level: &Level) -> Result<bool, String> {
     }
     r.at_least = 0;
     r.effort = None;
+    r.recorded = None;
     write(dir, level, &r)?;
     Ok(true)
 }
@@ -248,6 +260,57 @@ fn write(dir: &Path, level: &Level, r: &Record) -> Result<(), String> {
     std::fs::write(&temporary, text(level, r))
         .and_then(|()| std::fs::rename(&temporary, &path))
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The local date, as 2026-12-24.
+#[cfg(windows)]
+pub fn today() -> String {
+    // SAFETY: SYSTEMTIME is plain data, so zeroed is valid, and the function only fills it in.
+    let mut t = unsafe { std::mem::zeroed() };
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
+    format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
+}
+
+/// The date in UTC, as 2026-12-24: the standard library knows no time zones.
+#[cfg(not(windows))]
+pub fn today() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let mut days = now.map_or(0, |d| d.as_secs() / 86_400);
+    let leap = |y: u64| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let mut year = 1970;
+    while days >= 365 + leap(year) as u64 {
+        days -= 365 + leap(year) as u64;
+        year += 1;
+    }
+    let mut month = 1;
+    for long in [
+        31,
+        28 + leap(year) as u64,
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+    ] {
+        if days < long {
+            break;
+        }
+        days -= long;
+        month += 1;
+    }
+    format!("{year:04}-{month:02}-{:02}", days + 1)
+}
+
+fn is_day(text: &str) -> bool {
+    text.len() == 10
+        && (text.bytes().enumerate()).all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        })
 }
 
 /// Best all-star solutions of the hall of fame by room number, from
@@ -288,7 +351,17 @@ fn cells(line: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::Effort;
+    use super::{Effort, is_day, today};
+
+    #[test]
+    fn today_is_a_day() {
+        assert!(
+            is_day(&today()) && today().as_str() > "2026-12-23",
+            "{}",
+            today()
+        );
+        assert!(!is_day("24. 12. 26") && !is_day("2026-12-2") && !is_day("2026/12/24"));
+    }
 
     #[test]
     fn effort_reads_back() {

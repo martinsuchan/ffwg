@@ -112,6 +112,72 @@ fn only_better_solutions_and_higher_bounds_are_stored() {
     assert_eq!((r.moves, r.at_least, r.effort), (moves("0RRRR"), 0, None));
 }
 
+/// The date changes with a higher bound and with a proof, and with nothing else.
+#[test]
+fn proofs_and_bounds_are_dated() {
+    let folder = Folder::new("dates");
+    let (dir, level) = (&folder.0, corridor());
+    let path = dir.join(store::file_name(&level));
+    let day = || store::read(dir, &level).unwrap().recorded;
+    let store =
+        |text: &str, at_least| store::record(dir, &level, &moves(text), at_least, None).unwrap();
+    let (today, old) = (Some(store::today()), Some("2001-02-03".to_string()));
+    // Makes the file look as if written long ago.
+    let age = || {
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replace(&store::today(), "2001-02-03")).unwrap();
+        assert_eq!(day(), old);
+    };
+
+    store("0LRRRRR", 0);
+    assert_eq!(day(), None, "a solution alone has no date");
+    store("", 2);
+    assert_eq!(day(), today);
+    age();
+    assert!(!store("0RLRRRR", 1), "nothing new");
+    assert!(store::reorder(dir, &level, &moves("0RLRRRR")).unwrap());
+    assert_eq!(day(), old);
+    // The first search on record for a known bound is no news.
+    let effort = Some(Effort::default());
+    assert!(store::record(dir, &level, &[], 2, effort).unwrap());
+    assert_eq!(day(), old);
+    assert!(store("0RRRR", 0), "shorter, but not proven");
+    assert_eq!(day(), old);
+    store("", 4);
+    assert_eq!(day(), today);
+    age();
+    assert!(!store("0RRRR", 4), "the same proof again");
+    assert_eq!(day(), old);
+
+    // A wrong date is an error, and a file without one can be read.
+    let text = std::fs::read_to_string(&path).unwrap();
+    let line = "recorded: 2001-02-03\n";
+    assert!(text.contains(line), "{text}");
+    std::fs::write(&path, text.replace(line, "recorded: long ago\n")).unwrap();
+    assert!(store::read(dir, &level).is_err());
+    std::fs::write(&path, text.replace(line, "")).unwrap();
+    assert_eq!(day(), None);
+
+    std::fs::write(&path, &text).unwrap();
+    assert!(store::forget_bound(dir, &level).unwrap());
+    assert_eq!(day(), None);
+}
+
+/// A solution as short as the bound known before is proven the day it is found.
+#[test]
+fn a_solution_that_meets_the_bound_is_a_proof_of_that_day() {
+    let folder = Folder::new("meets");
+    let (dir, level) = (&folder.0, corridor());
+    store::record(dir, &level, &moves("0LRRRRR"), 4, None).unwrap();
+    let path = dir.join(store::file_name(&level));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace(&store::today(), "2001-02-03")).unwrap();
+    store::record(dir, &level, &moves("0RRRR"), 0, None).unwrap();
+    let r = store::read(dir, &level).unwrap();
+    assert!(r.proven(&level));
+    assert_eq!(r.recorded, Some(store::today()));
+}
+
 #[test]
 fn another_order_replaces_only_the_order() {
     let folder = Folder::new("reorder");

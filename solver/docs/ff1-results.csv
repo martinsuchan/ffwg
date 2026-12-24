@@ -51,7 +51,7 @@
 50;captain;;Silver's Ship;417;Erik Hajduk;417;;41;29;22;no;astar;;180;271601664;326689365;587,5;memory limit reached (free RAM);2026-12-09;1,1263;55,3
 51;map;;Silver's Ship;1541;Gabor Braun;1995;;48;33;23;no;astar;;55;229629952;278488125;385,0;memory limit reached (commit);2026-12-09;1,2436;53,6
 52;reactor;;UFO;163;Pavel Danihelka;163;;44;30;16;no;layers;;143;4374203746;4374203746;4069,2;no solution within 142 moves;2026-12-20;1,2159;2,2
-53;magnet;;UFO;408;Josef Peterka;408;;35;31;7;no;astar;;169;492187648;513538164;570,3;memory limit reached (free RAM);2026-12-09;1,0321;32,4
+53;magnet;;UFO;408;Josef Peterka;408;408;35;31;7;yes;layers;;408;849521295;849521295;215,1;known solution proven shortest;2026-12-23;;5,2
 54;engine;;UFO;256;Gabor Braun;256;;41;27;12;no;astar;;109;395980800;459428676;600,1;memory limit reached (free RAM);2026-12-09;1,1110;38,2
 55;steel;;UFO;185;Josef Peterka;185;185;42;25;23;yes;astar;;185;563668829;612097287;472,7;solved;2026-12-12;;24,8
 56;corridor;;UFO;521;Martin Suchan;521;;34;37;25;no;astar;;200;314503168;342689340;400,9;memory limit reached (free RAM);2026-12-09;1,0717;54,6
@@ -63,7 +63,7 @@
 62;alibaba;;Treasure Cave;459;Gabor Braun;459;;40;30;42;no;astar;;217;155488256;233860134;695,2;memory limit reached (free RAM);2026-12-09;1,5450;81,9
 63;cave;;Treasure Cave;186;Josef Peterka;186;;32;28;10;no;astar;;138;754708480;952035584;418,0;memory limit reached (commit);2026-12-12;1,2056;23,3
 64;grail;;Treasure Cave;1681;Zmiter Nikitin;1689;;51;36;40;no;astar;;98;146751488;162984544;217,3;memory limit reached (commit);2026-12-09;1,1234;85,0
-65;tetris;;Secret Computer;134;Gabor Braun;134;;51;32;13;no;astar;;84;306106368;425330828;1612,9;memory limit reached (commit);2026-12-09;1,4049;44,2
+65;tetris;;Secret Computer;134;Gabor Braun;134;;51;32;13;no;astar;;86;671514624;929693207;800,2;memory limit reached (commit);2026-12-23;1,3555;24,1
 66;emulator;;Secret Computer;620;Gabor Braun;620;;47;36;20;no;astar;;188;248557568;363204446;492,4;memory limit reached (free RAM);2026-12-09;1,4078;52,2
 67;warcraft;;Secret Computer;573;Josef Peterka;573;;52;37;21;no;astar;;211;301453312;324854506;373,0;memory limit reached (free RAM);2026-12-09;1,0540;56,9
 68;windoze;;Secret Computer;525;Zmiter Nikitin;525;;45;33;35;;;;;;;;;;;
